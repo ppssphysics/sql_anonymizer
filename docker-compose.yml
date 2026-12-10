@@ -1,0 +1,52 @@
+# SQL Anonymizer: web (Next.js) -> api (FastAPI).
+# Only `web` is published, on the loopback interface by default. TLS is terminated by your
+# reverse proxy in front of it. Secrets come from .env (see .env.example).
+name: sqlanon
+
+services:
+  api:
+    build: ./backend
+    image: sqlanon-api:local
+    environment:
+      SQLANON_ENV: ${SQLANON_ENV:-production}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env (see .env.example)}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-8}
+      MAX_CONTENT_LENGTH: ${MAX_CONTENT_LENGTH:-10485760}
+      ALLOWLIST: ${ALLOWLIST:-}
+      ANONYMIZE_NUMBERS: ${ANONYMIZE_NUMBERS:-false}
+      ANONYMIZE_ALIASES: ${ANONYMIZE_ALIASES:-true}
+      ENABLE_SQLGLOT_CHECK: ${ENABLE_SQLGLOT_CHECK:-true}
+      TRUST_PROXY: "true"
+    expose: ["8080"]
+    networks: [backend]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        API_INTERNAL_URL: http://api:8080
+    image: sqlanon-web:local
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3000}:3000"
+    networks: [frontend, backend]
+    read_only: true
+    tmpfs: [/tmp, "/app/.next/cache:uid=1000,gid=1000"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+networks:
+  # No internet access: the API (and later the database) can only talk to each other and to web.
+  backend:
+    internal: true
+  # Needed to publish web's port to the host.
+  frontend: {}

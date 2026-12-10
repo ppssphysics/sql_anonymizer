@@ -16,65 +16,87 @@ yourself.
 > The mapping JSON contains the real names. **Confidential: keep it internal and never send
 > it to the AI.**
 
-## Install
+## Run with Docker (recommended)
 
-Python 3.11+ is required.
-
-```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate    Linux/macOS: source .venv/bin/activate
-pip install -r requirements.txt
-```
-
-`sqlglot` is optional. It only adds a parse sanity check, and the tool works without it.
-
-## Run
-
-Local development (a random secret key is generated, so sessions reset on restart):
+Requirements: Docker with Compose v2. Building the web image needs access to an npm registry
+(public, or an internal mirror via `NPM_CONFIG_REGISTRY`); running the stack needs no internet.
 
 ```bash
-SQLANON_ENV=development python app.py          # http://127.0.0.1:8080
+cp .env.example .env
+# put a random value in SECRET_KEY:
+python3 -c "import secrets; print(secrets.token_hex(32))"
+docker compose up --build -d
 ```
 
-Production (waitress, single process, multi-threaded):
+Open http://127.0.0.1:3000 (change `WEB_BIND` / `WEB_PORT` in `.env` if the port is taken).
+
+- Only the `web` container (Next.js) is published, on the loopback interface by default. It
+  forwards `/api/*` to the `api` container (FastAPI), which is not published and has no internet
+  access.
+- Containers run as non-root users with read-only filesystems and all capabilities dropped.
+- To serve other machines, put your internal reverse proxy (with TLS) in front of `web`. Session
+  cookies are `Secure` by default, so the app is meant to be reached over HTTPS (browsers also
+  accept them on `http://127.0.0.1` and `http://localhost`).
+- Keep **one** API process: jobs live in its memory and are lost when it restarts. Download the
+  mapping JSON to keep a portable copy.
+
+## Local development
+
+Backend (Python 3.11+):
 
 ```bash
-export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
-waitress-serve --host 127.0.0.1 --port 8080 --threads 8 --call app:create_app
+cd backend
+python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+SQLANON_ENV=development .venv/bin/uvicorn app.main:create_app --factory --port 8080 --reload
+.venv/bin/python -m pytest
 ```
 
-On Windows PowerShell, set the key with `$env:SECRET_KEY = "<value>"`.
+Frontend (Node 24+), in another terminal:
 
-- The app **refuses to start in production mode without `SECRET_KEY`**.
-- Run **one process only**. Session jobs live in memory, so several worker processes would not
-  share them. Use threads instead.
-- A restart clears every session job. Users should download the mapping JSON (the UI says so).
-- The server binds to `127.0.0.1` by default. Serving it on an internal host is an explicit
-  change: `HOST=0.0.0.0` (or `--host`), ideally behind your internal reverse proxy with TLS.
-  Clipboard buttons use the modern clipboard API only on HTTPS or localhost. Elsewhere they
-  fall back to the legacy copy command.
-- To run it as a service, use NSSM or a scheduled task on Windows, or a systemd unit on Linux,
-  running the `waitress-serve` command above with the environment variables set.
+```bash
+cd frontend
+npm ci
+npm run dev                  # http://localhost:3000, forwards /api to http://127.0.0.1:8080
+npm test                     # component tests (Vitest)
+npm run typecheck
+```
+
+`API_INTERNAL_URL` changes where `/api` is forwarded (it is fixed at build time for production
+builds). After changing an API response model, regenerate the frontend types:
+`npm run gen:openapi && npm run gen:api` (both drift checks fail until you do).
+
+End-to-end tests (Playwright) run against a running stack:
+
+```bash
+cd frontend && npx playwright install --only-shell chromium   # once
+E2E_BASE_URL=http://127.0.0.1:3000 npm run test:e2e
+```
 
 ### Configuration (environment variables)
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `SECRET_KEY` | (none) | Signs the session cookie. Required in production. |
-| `SQLANON_ENV` | `production` | `development` allows a missing `SECRET_KEY`. |
-| `HOST` / `PORT` | `127.0.0.1` / `8080` | Used by `python app.py`. With waitress-serve, pass `--host`/`--port`. |
-| `THREADS` | `8` | waitress threads (`python app.py`) |
-| `MAX_CONTENT_LENGTH` | `10485760` | Maximum request size in bytes (10 MB) |
-| `SESSION_TTL_HOURS` | `8` | Lifetime of in-memory jobs |
+| `SQLANON_ENV` | `production` | `development` allows a missing `SECRET_KEY`, enables `/api/docs`, non-Secure cookies. |
+| `WEB_BIND` / `WEB_PORT` | `127.0.0.1` / `3000` | Where Compose publishes the web UI. |
+| `SESSION_COOKIE_SECURE` | `true` in production | Secure session cookie (HTTPS only). |
+| `SESSION_TTL_HOURS` | `8` | Lifetime of sessions and in-memory jobs |
+| `MAX_CONTENT_LENGTH` | `10485760` | Maximum upload size in bytes (10 MB) |
 | `MAX_JOBS_PER_SESSION` | `20` | Oldest jobs are dropped beyond this cap |
 | `ALLOWLIST` | `dbo,sys,INFORMATION_SCHEMA,master,tempdb,msdb` | Names that are never anonymized (comma-separated) |
 | `ANONYMIZE_NUMBERS` | `false` | Default for the "anonymize numeric literals" option |
 | `ANONYMIZE_ALIASES` | `true` | Default for the "anonymize table aliases" option |
 | `ENABLE_SQLGLOT_CHECK` | `true` if sqlglot is installed | Parse sanity check (warns, never blocks) |
+| `SQLGLOT_MAX_CHARS` | `200000` | Skip the sanity check above this size (it is slow on big scripts) |
+| `TRUST_PROXY` | `true` in Compose | Use the web container's `X-Forwarded-For` for client IPs |
+
+FastAPI depends on the `opentelemetry-api` package. Without an SDK and an exporter (neither is
+installed) it does nothing and sends nothing.
 
 ## Command line
 
 ```bash
+cd backend
 python -m sqlanon anonymize in.sql --out anon.sql --mapping map.json
 python -m sqlanon deanonymize ai.sql --mapping map.json --out restored.sql
 ```
@@ -84,8 +106,9 @@ Other options: `--extend old_map.json` shares placeholders with an earlier scrip
 
 ## How it works
 
-- `sqlanon/` is the core library. It is pure Python with no Flask imports, so it can be reused
-  by another front end. The API is `strip_comments`, `anonymize` and `deanonymize`.
+- `backend/sqlanon/` is the core library. It is pure Python with no web-framework imports; the
+  FastAPI app (`backend/app/`) is a thin layer over it and the Next.js app (`frontend/`) only
+  displays results. The API is `strip_comments`, `anonymize` and `deanonymize`.
 - A hand-written, **lossless T-SQL lexer** handles `''` escapes, `N'…'`, `[…]]…]`,
   `"…"`, nested `/* /* */ */`, `GO [n]`, SQLCMD lines, money/hex/scientific numbers,
   `@var`, `@@sysvar`, `#temp` and `##temp`. Unterminated constructs raise an error with
@@ -123,14 +146,15 @@ Other options: `--extend old_map.json` shares placeholders with an earlier scrip
 ## Tests
 
 ```bash
-pytest
+cd backend && .venv/bin/python -m pytest
+cd frontend && npm test
 ```
 
-`tests/fixtures/*.sql` contains realistic scripts: joins, multi-part names, comments, strings,
+`backend/tests/fixtures/*.sql` contains realistic scripts: joins, multi-part names, comments, strings,
 procedures, temp tables, CTEs and windows, MERGE, APPLY/PIVOT, hints, dynamic SQL, GO
 batches and SQLCMD, columns named like built-ins, a cursor and system views, and a UTF-16 LE
 file with BOM.
-`tests/fixtures/collision.sql.txt` already contains a placeholder and must be refused.
+`backend/tests/fixtures/collision.sql.txt` already contains a placeholder and must be refused.
 
 ## Roadmap
 
