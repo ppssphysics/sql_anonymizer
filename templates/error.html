@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Error {{ status }}</h1>
+<div class="banner red" role="alert">{{ message }}</div>
+<p><a href="{{ url_for('anonymize_page') }}">Back to the tool</a></p>
+{% endblock %}

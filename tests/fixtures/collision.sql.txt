@@ -1,0 +1,1 @@
+SELECT tbl_0001.Id FROM dbo.tbl_0001;

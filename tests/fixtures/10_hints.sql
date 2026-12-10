@@ -1,0 +1,7 @@
+SELECT o.OrderId, c.Segment
+FROM dbo.Orders o WITH (NOLOCK, INDEX(IX_Orders_Date))
+INNER HASH JOIN dbo.Customers c WITH (FORCESEEK) ON c.CustomerId = o.CustomerId
+WHERE o.OrderDate >= @StartDate
+OPTION (RECOMPILE, MAXDOP 1, OPTIMIZE FOR (@StartDate UNKNOWN), USE HINT('FORCE_LEGACY_CARDINALITY_ESTIMATION'));
+
+UPDATE dbo.Orders WITH (ROWLOCK, UPDLOCK) SET Flag = 1 WHERE OrderId = 42;
