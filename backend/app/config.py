@@ -1,4 +1,4 @@
-"""Settings, overridable by environment variables (see README)."""
+"""Settings, read from environment variables (see README and .env.example)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from sqlanon.sanity import HAVE_SQLGLOT
 
 
 class ConfigError(RuntimeError):
-    pass
+    """Invalid or missing configuration. Messages never contain secret values."""
 
 
 def _bool(v: str | None, default: bool) -> bool:
@@ -21,20 +21,51 @@ def _bool(v: str | None, default: bool) -> bool:
     return v.strip().lower() in ("1", "true", "yes", "on")
 
 
+def _int(env: TMapping[str, str], name: str, default: int) -> int:
+    raw = env.get(name)
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        raise ConfigError(f"{name} must be an integer.") from None
+
+
+def _float(env: TMapping[str, str], name: str, default: float) -> float:
+    raw = env.get(name)
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        raise ConfigError(f"{name} must be a number.") from None
+
+
 @dataclass
 class Config:
     SECRET_KEY: str = ""
     ENV: str = "production"  # "production" or "development"
-    HOST: str = "127.0.0.1"
-    PORT: int = 8080
-    THREADS: int = 8
     MAX_CONTENT_LENGTH: int = 10 * 1024 * 1024
     SESSION_TTL_HOURS: float = 8.0
+    # None means: secure cookies in production, plain cookies in development.
+    SESSION_COOKIE_SECURE: bool | None = None
     MAX_JOBS_PER_SESSION: int = 20
     ALLOWLIST: tuple[str, ...] = field(default_factory=lambda: tuple(DEFAULT_ALLOWLIST))
     ANONYMIZE_NUMBERS: bool = False
     ANONYMIZE_ALIASES: bool = True
     ENABLE_SQLGLOT_CHECK: bool = HAVE_SQLGLOT
+    # The sqlglot check is advisory and slow on big inputs: skip it above this size.
+    SQLGLOT_MAX_CHARS: int = 200_000
+
+    @property
+    def is_development(self) -> bool:
+        return self.ENV == "development"
+
+    @property
+    def cookie_secure(self) -> bool:
+        if self.SESSION_COOKIE_SECURE is None:
+            return not self.is_development
+        return self.SESSION_COOKIE_SECURE
 
     @classmethod
     def from_env(cls, env: TMapping[str, str] | None = None) -> "Config":
@@ -42,25 +73,27 @@ class Config:
         c = cls()
         c.ENV = env.get("SQLANON_ENV", c.ENV).strip().lower()
         c.SECRET_KEY = env.get("SECRET_KEY", "")
-        c.HOST = env.get("HOST", c.HOST)
-        c.PORT = int(env.get("PORT", c.PORT))
-        c.THREADS = int(env.get("THREADS", c.THREADS))
-        c.MAX_CONTENT_LENGTH = int(env.get("MAX_CONTENT_LENGTH", c.MAX_CONTENT_LENGTH))
-        c.SESSION_TTL_HOURS = float(env.get("SESSION_TTL_HOURS", c.SESSION_TTL_HOURS))
-        c.MAX_JOBS_PER_SESSION = int(env.get("MAX_JOBS_PER_SESSION", c.MAX_JOBS_PER_SESSION))
-        if env.get("ALLOWLIST"):
+        c.MAX_CONTENT_LENGTH = _int(env, "MAX_CONTENT_LENGTH", c.MAX_CONTENT_LENGTH)
+        c.SESSION_TTL_HOURS = _float(env, "SESSION_TTL_HOURS", c.SESSION_TTL_HOURS)
+        if env.get("SESSION_COOKIE_SECURE", "").strip():
+            c.SESSION_COOKIE_SECURE = _bool(env.get("SESSION_COOKIE_SECURE"), True)
+        c.MAX_JOBS_PER_SESSION = _int(env, "MAX_JOBS_PER_SESSION", c.MAX_JOBS_PER_SESSION)
+        if env.get("ALLOWLIST", "").strip():
             c.ALLOWLIST = tuple(a.strip() for a in env["ALLOWLIST"].split(",") if a.strip())
         c.ANONYMIZE_NUMBERS = _bool(env.get("ANONYMIZE_NUMBERS"), c.ANONYMIZE_NUMBERS)
         c.ANONYMIZE_ALIASES = _bool(env.get("ANONYMIZE_ALIASES"), c.ANONYMIZE_ALIASES)
         c.ENABLE_SQLGLOT_CHECK = _bool(env.get("ENABLE_SQLGLOT_CHECK"), HAVE_SQLGLOT) and HAVE_SQLGLOT
+        c.SQLGLOT_MAX_CHARS = _int(env, "SQLGLOT_MAX_CHARS", c.SQLGLOT_MAX_CHARS)
         c.validate()
         return c
 
     def validate(self) -> None:
         if self.ENV not in ("production", "development"):
             raise ConfigError('SQLANON_ENV must be "production" or "development".')
+        if self.MAX_CONTENT_LENGTH <= 0:
+            raise ConfigError("MAX_CONTENT_LENGTH must be a positive number of bytes.")
         if not self.SECRET_KEY:
-            if self.ENV == "production":
+            if not self.is_development:
                 raise ConfigError(
                     "SECRET_KEY is not set. Refusing to start in production mode. Set the "
                     "SECRET_KEY environment variable (e.g. python -c \"import secrets; "

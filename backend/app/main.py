@@ -1,0 +1,68 @@
+"""FastAPI application factory.
+
+Run:  uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8080 --workers 1 --no-access-log
+Keep ONE worker: jobs (and later the restored-SQL cache) live in this process's memory.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from fastapi import Depends, FastAPI
+from starlette.middleware.sessions import SessionMiddleware
+
+from .config import Config
+from .deps import csrf_protect
+from .errors import install_error_handlers
+from .middleware import AccessLogAndHeadersMiddleware
+from .routers import anonymize, health, jobs, session
+from .session_store import JobStore
+
+SESSION_COOKIE = "sqlanon_session"
+
+
+def configure_logging() -> None:
+    if not logging.getLogger().handlers:
+        logging.basicConfig(
+            level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s"
+        )
+    # uvicorn's access log includes query strings; ours (middleware.py) does not.
+    logging.getLogger("uvicorn.access").disabled = True
+
+
+def create_app(config: Config | None = None) -> FastAPI:
+    cfg = config if config is not None else Config.from_env()
+    cfg.validate()
+    configure_logging()
+    dev = cfg.is_development
+
+    app = FastAPI(
+        title="SQL Anonymizer API",
+        version="2.0.0",
+        # The interactive docs load their assets from a CDN: development only.
+        docs_url="/api/docs" if dev else None,
+        redoc_url=None,
+        openapi_url="/api/openapi.json" if dev else None,
+        dependencies=[Depends(csrf_protect)],
+        # Starlette caps text fields at 1 MB by default; a pasted script may be larger.
+        form_limits={"max_part_size": cfg.MAX_CONTENT_LENGTH, "max_files": 4, "max_fields": 20},
+    )
+    app.state.config = cfg
+    app.state.job_store = JobStore(
+        ttl_seconds=cfg.SESSION_TTL_HOURS * 3600, max_jobs_per_session=cfg.MAX_JOBS_PER_SESSION
+    )
+    install_error_handlers(app, cfg.MAX_CONTENT_LENGTH)
+    for module in (health, session, anonymize, jobs):
+        app.include_router(module.router, prefix="/api")
+
+    # Last added = outermost. The access-log/headers middleware wraps everything.
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=cfg.SECRET_KEY,
+        session_cookie=SESSION_COOKIE,
+        max_age=int(cfg.SESSION_TTL_HOURS * 3600),
+        same_site="strict",
+        https_only=cfg.cookie_secure,
+    )
+    app.add_middleware(AccessLogAndHeadersMiddleware, max_body_bytes=cfg.MAX_CONTENT_LENGTH)
+    return app

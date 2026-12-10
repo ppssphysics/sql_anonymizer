@@ -1,227 +1,348 @@
-import io
+"""API tests (FastAPI TestClient). Ported one-for-one from the Flask app tests, plus new cases."""
+
+from __future__ import annotations
+
 import json
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from fastapi.testclient import TestClient
 
-from app import create_app
-from config import Config, ConfigError
+from app.config import Config, ConfigError
+from app.main import create_app
 
 SQL = "SELECT c.CustomerName FROM dbo.Customers c WHERE c.Region = 'EMEA' -- secret comment"
+ANON = "SELECT a_0001.col_0001 FROM dbo.obj_0001 a_0001 WHERE a_0001.col_0002 = 'str_0001'"
+
+
+def make_client(**cfg) -> TestClient:
+    cfg.setdefault("SECRET_KEY", "test-key")
+    cfg.setdefault("MAX_CONTENT_LENGTH", 64 * 1024)
+    # https base URL: the session cookie is Secure in production mode, as deployed
+    return TestClient(create_app(Config(**cfg)), base_url="https://testserver")
 
 
 @pytest.fixture()
-def app():
-    cfg = Config(SECRET_KEY="test-key", MAX_CONTENT_LENGTH=64 * 1024)
-    a = create_app(cfg)
-    a.config["TESTING"] = True
-    return a
+def client() -> TestClient:
+    return make_client()
 
 
-@pytest.fixture()
-def client(app):
-    return app.test_client()
+def csrf(client: TestClient) -> dict[str, str]:
+    return {"X-CSRF-Token": client.get("/api/session").json()["csrf_token"]}
 
 
-def csrf(client, path="/"):
-    html = client.get(path).get_data(as_text=True)
-    return re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)
+def post_anonymize(client: TestClient, sql: str = SQL, files=None, **fields):
+    data = {"sql": sql, "anonymize_aliases": "true", **fields}
+    return client.post("/api/anonymize", data=data, files=files, headers=csrf(client))
 
 
-def post_anonymize(client, sql=SQL, **extra):
-    data = {"csrf_token": csrf(client), "sql": sql, "anonymize_aliases": "on", **extra}
-    return client.post("/", data=data, content_type="multipart/form-data")
+def post_deanonymize(client: TestClient, sql: str, files=None, **fields):
+    return client.post("/api/deanonymize", data={"sql": sql, **fields}, files=files, headers=csrf(client))
 
 
-def job_ids(html):
-    return re.findall(r"/jobs/([0-9a-f-]{36})/", html)
-
-
+# ------------------------------------------------------------------ configuration
 def test_refuses_to_start_without_secret_key_in_production():
     with pytest.raises(ConfigError):
         Config.from_env({"SQLANON_ENV": "production"})
+    with pytest.raises(ConfigError):
+        create_app(Config(ENV="production"))
     assert Config.from_env({"SQLANON_ENV": "development"}).SECRET_KEY  # dev: random key
 
 
 def test_config_from_env():
     c = Config.from_env({"SECRET_KEY": "x", "ALLOWLIST": "dbo, Common", "ANONYMIZE_NUMBERS": "true",
-                         "PORT": "9000", "MAX_JOBS_PER_SESSION": "3"})
-    assert c.ALLOWLIST == ("dbo", "Common") and c.ANONYMIZE_NUMBERS and c.PORT == 9000
-    assert c.HOST == "127.0.0.1"
+                         "MAX_JOBS_PER_SESSION": "3", "SESSION_COOKIE_SECURE": "false"})
+    assert c.ALLOWLIST == ("dbo", "Common") and c.ANONYMIZE_NUMBERS and c.MAX_JOBS_PER_SESSION == 3
+    assert c.cookie_secure is False
+    assert Config(SECRET_KEY="x").cookie_secure is True  # production default
+    assert Config(SECRET_KEY="x", ENV="development").cookie_secure is False
+    with pytest.raises(ConfigError, match="MAX_CONTENT_LENGTH"):
+        Config.from_env({"SECRET_KEY": "x", "MAX_CONTENT_LENGTH": "ten"})
 
 
-def test_pages_render_with_security_headers(client):
-    for path in ("/", "/deanonymize"):
-        r = client.get(path)
-        assert r.status_code == 200
-        assert "script-src 'self'" in r.headers["Content-Security-Policy"]
-        assert r.headers["Cache-Control"] == "no-store"
-    assert b"Comments are removed" in client.get("/").data
+# ------------------------------------------------------------------ basics
+def test_health_session_and_config(client):
+    assert client.get("/api/healthz").json() == {"status": "ok"}
+    s = client.get("/api/session").json()
+    assert s["authenticated"] is False and len(s["csrf_token"]) > 20
+    assert client.get("/api/session").json()["csrf_token"] == s["csrf_token"]  # stable per session
+    c = client.get("/api/config").json()
+    assert c["allowlist"][0] == "dbo" and c["max_upload_bytes"] == 64 * 1024
+    assert "placeholder" in c["ai_instructions"]
 
 
-def test_sql_input_is_collapsible(client):
-    html = client.get("/").get_data(as_text=True)
-    assert '<details class="sql-input" open>' in html  # empty form: expanded
-    html = post_anonymize(client).get_data(as_text=True)
-    assert '<details class="sql-input" >' in html  # result shown: collapsed, content kept
-    assert "(1 line)" in html and "dbo.Customers c WHERE" in html
+def test_security_headers_and_cookie_flags(client):
+    r = client.get("/api/session")
+    assert r.headers["cache-control"] == "no-store"
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["x-frame-options"] == "DENY"
+    assert "default-src 'none'" in r.headers["content-security-policy"]
+    cookie = r.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=strict" in cookie and "secure" in cookie
 
 
+def test_unknown_route_uses_error_shape(client):
+    r = client.get("/api/nope")
+    assert r.status_code == 404 and r.json()["error"]["code"] == "not_found"
+
+
+def test_docs_disabled_in_production_enabled_in_development(client):
+    assert client.get("/api/docs").status_code == 404
+    assert client.get("/api/openapi.json").status_code == 404
+    dev = make_client(ENV="development")
+    assert dev.get("/api/openapi.json").status_code == 200
+
+
+# ------------------------------------------------------------------ happy path
 def test_anonymize_and_deanonymize_happy_path(client):
     r = post_anonymize(client)
-    html = r.get_data(as_text=True)
     assert r.status_code == 200
-    assert "Leak check passed" in html
-    assert "SELECT a_0001.col_0001 FROM dbo.obj_0001 a_0001 WHERE a_0001.col_0002 = &#39;str_0001&#39;" in html
-    assert "Confidential: keep internal, never send to the AI" in html
-    assert "Copy with AI instructions" in html
-    (job_id,) = set(job_ids(html))
+    body = r.json()
+    assert body["leak_report"] == {"ok": True, "findings": []}
+    assert body["anonymized_sql"] == ANON
+    assert body["prompt_text"].startswith("You are optimizing") and ANON in body["prompt_text"]
+    assert body["encoding"] == "pasted text" and body["source_text"] == SQL
+    assert body["stats"]["placeholders_by_prefix"] == {"a": 1, "col": 2, "obj": 1, "str": 1}
+    assert {"word": "dbo", "reason": "allowlist", "count": 1} in body["kept_words"]
+    assert body["mapping_entries"][0]["placeholder"] == "a_0001"
+    assert body["mapping_filename"].startswith("mapping_")
+    job_id = body["job_id"]
 
-    # download the anonymized SQL
-    d = client.get(f"/jobs/{job_id}/anonymized.sql")
-    assert d.status_code == 200 and "attachment" in d.headers["Content-Disposition"]
-    assert d.data.decode() == "SELECT a_0001.col_0001 FROM dbo.obj_0001 a_0001 WHERE a_0001.col_0002 = 'str_0001'"
+    d = client.get(f"/api/jobs/{job_id}/anonymized.sql")
+    assert d.status_code == 200 and "attachment" in d.headers["content-disposition"]
+    assert d.content.decode() == ANON
 
-    # restore an "AI answer" using the session job
     ai = "SELECT x.col_0001\nFROM dbo.obj_0001 AS x\nWHERE x.col_0002 = 'str_0001';"
-    r2 = client.post("/deanonymize", data={"csrf_token": csrf(client, "/deanonymize"), "sql": ai,
-                                           "mapping_job": job_id}, content_type="multipart/form-data")
-    html2 = r2.get_data(as_text=True)
+    r2 = post_deanonymize(client, ai, mapping_job=job_id)
     assert r2.status_code == 200
-    assert "SELECT x.CustomerName\nFROM dbo.Customers AS x\nWHERE x.Region = &#39;EMEA&#39;;" in html2
-    assert "<code>x</code>" in html2  # new alias reported
-    restore_id = [j for j in job_ids(html2) if j != job_id][0]
-    d2 = client.get(f"/jobs/{restore_id}/restored.sql")
-    assert d2.data.decode() == "SELECT x.CustomerName\nFROM dbo.Customers AS x\nWHERE x.Region = 'EMEA';"
+    restored = r2.json()
+    assert restored["restored_sql"] == "SELECT x.CustomerName\nFROM dbo.Customers AS x\nWHERE x.Region = 'EMEA';"
+    assert restored["report"]["unknown_identifiers"] == ["x"]
+    assert restored["report"]["near_misses"] == []
+    d2 = client.get(f"/api/jobs/{restored['job_id']}/restored.sql")
+    assert d2.content.decode() == restored["restored_sql"]
 
 
-def test_file_upload_utf16_shows_encoding(client):
-    data = {"csrf_token": csrf(client), "anonymize_aliases": "on",
-            "sql_file": (io.BytesIO(b"\xff\xfe" + "SELECT Größe FROM t\r\n".encode("utf-16-le")), "x.sql")}
-    html = client.post("/", data=data, content_type="multipart/form-data").get_data(as_text=True)
-    assert "UTF-16 LE (BOM)" in html
-    # the decoded upload is shown in the T-SQL script textarea
-    assert re.search(r'<textarea id="sql" name="sql"[^>]*>SELECT Größe FROM t\r?\n</textarea>', html)
-    (job_id,) = set(job_ids(html))
-    # restored file is written back in the source encoding (UTF-16 LE with BOM)
-    ai = "SELECT col_0001 FROM obj_0001\n"
-    html2 = client.post("/deanonymize", data={"csrf_token": csrf(client), "sql": ai, "mapping_job": job_id},
-                        content_type="multipart/form-data").get_data(as_text=True)
-    rid = [j for j in job_ids(html2) if j != job_id][0]
-    body = client.get(f"/jobs/{rid}/restored.sql").data
-    assert body == b"\xff\xfe" + "SELECT Größe FROM t\r\n".encode("utf-16-le")
+def test_pasted_crlf_is_normalized(client):
+    body = post_anonymize(client, sql="SELECT a\r\nFROM t").json()
+    assert body["anonymized_sql"] == "SELECT col_0001\nFROM obj_0001"
 
 
-def test_mapping_json_download_and_reupload(client, app):
-    html = post_anonymize(client).get_data(as_text=True)
-    (job_id,) = set(job_ids(html))
-    m = client.get(f"/jobs/{job_id}/mapping.json")
+def test_options_are_applied(client):
+    body = post_anonymize(client, sql="SELECT o.Id, 42 FROM Common.Orders o", anonymize_numbers="true",
+                          anonymize_aliases="false", extra_allowlist="Common").json()
+    assert body["anonymized_sql"] == "SELECT o.col_0001, num_0001 FROM Common.obj_0001 o"
+
+
+def test_file_upload_utf16_shows_encoding_and_restores_in_source_encoding(client):
+    raw = b"\xff\xfe" + "SELECT Größe FROM t\r\n".encode("utf-16-le")
+    r = post_anonymize(client, sql="", files={"sql_file": ("x.sql", raw, "application/sql")})
+    body = r.json()
+    assert body["encoding"] == "UTF-16 LE (BOM)"
+    assert body["source_text"] == "SELECT Größe FROM t\r\n"  # decoded upload, for the script box
+    r2 = post_deanonymize(client, "SELECT col_0001 FROM obj_0001\n", mapping_job=body["job_id"])
+    rid = r2.json()["job_id"]
+    assert client.get(f"/api/jobs/{rid}/restored.sql").content == raw
+
+
+def test_wrong_file_type_rejected(client):
+    r = post_anonymize(client, sql="", files={"sql_file": ("x.exe", b"SELECT 1", "application/octet-stream")})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "bad_file_type"
+
+
+def test_mapping_json_download_and_reupload(client):
+    job_id = post_anonymize(client).json()["job_id"]
+    m = client.get(f"/api/jobs/{job_id}/mapping.json")
     assert m.status_code == 200
-    assert re.match(r'attachment; filename="mapping_[0-9a-f]{8}_\d{8}-\d{4}\.json"', m.headers["Content-Disposition"])
-    data = json.loads(m.data)
-    assert data["format"] == "sqlanon-mapping"
+    assert re.match(r'attachment; filename="mapping_[0-9a-f]{8}_\d{8}-\d{4}\.json"', m.headers["content-disposition"])
+    assert json.loads(m.content)["format"] == "sqlanon-mapping"
 
-    # a fresh browser session (no session jobs) restores with the uploaded JSON
-    other = app.test_client()
-    r = other.post("/deanonymize", data={
-        "csrf_token": csrf(other, "/deanonymize"), "sql": "SELECT col_0001 FROM obj_0001",
-        "mapping_file": (io.BytesIO(m.data), "map.json")}, content_type="multipart/form-data")
-    assert "SELECT CustomerName FROM Customers" in r.get_data(as_text=True)
-    # ... but cannot download the other session's jobs
-    assert other.get(f"/jobs/{job_id}/mapping.json").status_code == 404
+    # another browser session (no jobs) restores with the uploaded JSON...
+    other = TestClient(client.app, base_url="https://testserver")
+    r = post_deanonymize(other, "SELECT col_0001 FROM obj_0001",
+                         files={"mapping_file": ("map.json", m.content, "application/json")})
+    assert r.json()["restored_sql"] == "SELECT CustomerName FROM Customers"
+    # ...but cannot download the first session's jobs
+    assert other.get(f"/api/jobs/{job_id}/mapping.json").status_code == 404
 
 
 def test_invalid_mapping_upload_rejected(client):
-    r = client.post("/deanonymize", data={
-        "csrf_token": csrf(client, "/deanonymize"), "sql": "SELECT 1",
-        "mapping_file": (io.BytesIO(b'{"format": "nope"}'), "map.json")}, content_type="multipart/form-data")
-    assert "Invalid mapping file" in r.get_data(as_text=True)
+    r = post_deanonymize(client, "SELECT 1", files={"mapping_file": ("map.json", b'{"format": "nope"}', "application/json")})
+    assert r.status_code == 400
+    err = r.json()["error"]
+    assert err["code"] == "invalid_mapping" and "Invalid mapping file" in err["message"]
 
 
 def test_extend_existing_mapping_from_session(client):
-    html = post_anonymize(client).get_data(as_text=True)
-    (job_id,) = set(job_ids(html))
-    html2 = post_anonymize(client, sql="SELECT Email FROM dbo.Customers", extend_job=job_id).get_data(as_text=True)
-    assert "SELECT col_0003 FROM dbo.obj_0001" in html2
+    job_id = post_anonymize(client).json()["job_id"]
+    body = post_anonymize(client, sql="SELECT Email FROM dbo.Customers", extend_job=job_id).json()
+    assert body["anonymized_sql"] == "SELECT col_0003 FROM dbo.obj_0001"
 
 
 def test_session_job_listing(client):
     post_anonymize(client, sql="SELECT a FROM first_table")
     post_anonymize(client, sql="SELECT b FROM second_table")
-    html = client.get("/deanonymize").get_data(as_text=True)
-    assert "SELECT a FROM first_table" in html and "SELECT b FROM second_table" in html
-    # the cookie holds only job ids (and the CSRF token), never SQL or mappings
-    with client.session_transaction() as s:
-        assert set(s.keys()) <= {"jobs", "csrf", "_permanent"}
-        assert all(re.fullmatch(r"[0-9a-f-]{36}", j) for j in s["jobs"])
+    listing = client.get("/api/jobs?kind=anonymize").json()
+    assert [j["label"] for j in listing["items"]] == ["SELECT b FROM second_table", "SELECT a FROM first_table"]
+    assert listing["page"] == 1 and listing["pages"] == 1
+    assert client.get("/api/jobs?kind=restore").json()["items"] == []
+
+
+def test_session_cookie_holds_only_ids():
+    import base64
+
+    from itsdangerous import TimestampSigner
+
+    c = make_client()
+    post_anonymize(c)
+    raw = c.cookies.get("sqlanon_session")
+    payload = TimestampSigner("test-key").unsign(raw)
+    data = json.loads(base64.b64decode(payload))
+    assert set(data) == {"csrf", "jobs"}
+    assert all(re.fullmatch(r"[0-9a-f-]{36}", j) for j in data["jobs"])
 
 
 def test_job_cap_per_session():
-    a = create_app(Config(SECRET_KEY="k", MAX_JOBS_PER_SESSION=2))
-    c = a.test_client()
+    c = make_client(MAX_JOBS_PER_SESSION=2)
     for i in range(3):
         post_anonymize(c, sql=f"SELECT x FROM t{i}")
-    with c.session_transaction() as s:
-        assert len(s["jobs"]) == 2
-    assert len(a.extensions["job_store"]) == 2
+    assert len(c.get("/api/jobs").json()["items"]) == 2
+    assert len(c.app.state.job_store) == 2
 
 
+# ------------------------------------------------------------------ blocking and limits
 def test_leak_blocked_output(client, monkeypatch):
-    import app as app_module
+    import app.routers.anonymize as route_module
     from sqlanon.leakcheck import LeakFinding, LeakReport
 
-    real = app_module.anonymize
+    real = route_module.anonymize
 
     def leaky(*args, **kwargs):
         res = real(*args, **kwargs)
         res.leak_report = LeakReport(ok=False, findings=[LeakFinding(1, 8, "col_0001", "CustomerName", "exact")])
         return res
 
-    monkeypatch.setattr(app_module, "anonymize", leaky)
-    html = post_anonymize(client).get_data(as_text=True)
-    assert "Leak check FAILED" in html
-    assert 'id="anon-sql"' not in html and "Copy with AI instructions" not in html
-    (job_id,) = set(job_ids(html))  # only the mapping link remains
-    assert client.get(f"/jobs/{job_id}/anonymized.sql").status_code == 403
+    monkeypatch.setattr(route_module, "anonymize", leaky)
+    body = post_anonymize(client).json()
+    assert body["leak_report"]["ok"] is False
+    assert body["leak_report"]["findings"][0]["placeholder"] == "col_0001"
+    assert body["anonymized_sql"] is None and body["prompt_text"] is None
+    r = client.get(f"/api/jobs/{body['job_id']}/anonymized.sql")
+    assert r.status_code == 403 and r.json()["error"]["code"] == "leak_blocked"
+    assert client.get(f"/api/jobs/{body['job_id']}/mapping.json").status_code == 200
 
 
-def test_oversized_upload_rejected(client):
-    token = csrf(client)
-    big = "SELECT 1;\n" * 10000  # > 64 KB limit in the fixture config
-    r = client.post("/", data={"csrf_token": token, "sql": big}, content_type="multipart/form-data")
+def test_oversized_upload_rejected_with_content_length(client):
+    big = "SELECT 1;\n" * 10000  # > 64 KB limit in the test config
+    r = post_anonymize(client, sql=big)
     assert r.status_code == 413
-    assert "too large" in r.get_data(as_text=True)
+    err = r.json()["error"]
+    assert err["code"] == "too_large" and "too large" in err["message"]
+
+
+def test_oversized_upload_rejected_without_content_length(client):
+    headers = {**csrf(client), "Content-Type": "application/x-www-form-urlencoded"}
+
+    def chunks():
+        yield b"sql="
+        for _ in range(100):
+            yield b"SELECT+1%3B" * 100  # ~110 KB in total, streamed without Content-Length
+
+    r = client.post("/api/anonymize", content=chunks(), headers=headers)
+    assert r.status_code == 413 and r.json()["error"]["code"] == "too_large"
+
+
+def test_large_pasted_text_under_the_limit_is_accepted():
+    # Starlette caps text fields at 1 MB by default; our limit (10 MB) must apply instead.
+    c = make_client(MAX_CONTENT_LENGTH=10 * 1024 * 1024)
+    sql = "SELECT '" + "x" * 1_150_000 + "' AS big FROM t"  # ~1.1 MB but few tokens (fast)
+    r = post_anonymize(c, sql=sql)
+    assert r.status_code == 200, r.json()
+    assert r.json()["stats"]["original_chars"] == len(sql)
 
 
 def test_csrf_rejected(client):
-    client.get("/")
-    r = client.post("/", data={"csrf_token": "wrong", "sql": SQL}, content_type="multipart/form-data")
+    client.get("/api/session")
+    r = client.post("/api/anonymize", data={"sql": SQL}, headers={"X-CSRF-Token": "wrong"})
+    assert r.status_code == 403 and r.json()["error"]["code"] == "csrf_failed"
+    r = client.post("/api/deanonymize", data={"sql": SQL})
+    assert r.status_code == 403
+
+
+def test_user_errors_carry_code_line_and_column(client):
+    err = post_anonymize(client, sql="SELECT\n  'oops").json()["error"]
+    assert err["code"] == "sql_lex_error" and (err["line"], err["col"]) == (2, 3)
+    assert "Unterminated string literal" in err["message"]
+    err = post_anonymize(client, sql="SELECT tbl_0001").json()["error"]
+    assert err["code"] == "placeholder_collision" and err["line"] == 1
+    err = post_anonymize(client, sql="SELECT 0x1FSecret").json()["error"]
+    assert err["code"] == "adjacent_tokens"
+    err = post_anonymize(client, sql="  ").json()["error"]
+    assert err["code"] == "empty_input" and "Paste a T-SQL script" in err["message"]
+    err = post_deanonymize(client, "SELECT 1").json()["error"]
+    assert err["code"] == "mapping_required"
+    err = post_deanonymize(client, "SELECT 1", mapping_job="00000000-0000-0000-0000-000000000000").json()["error"]
+    assert err["code"] == "job_unavailable"
+
+
+def test_validation_errors_do_not_echo_input(client):
+    r = post_anonymize(client, anonymize_numbers="SELECT SecretColumnName")
     assert r.status_code == 400
-    r = client.post("/deanonymize", data={"sql": SQL}, content_type="multipart/form-data")
-    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "invalid_request"
+    assert "SecretColumnName" not in r.text and "anonymize_numbers" in r.text
+    r = client.get("/api/jobs?page=SecretPage")
+    assert r.status_code == 400 and "SecretPage" not in r.text
 
 
-def test_user_errors_are_shown(client):
-    assert "Unterminated string literal" in post_anonymize(client, sql="SELECT 'oops").get_data(as_text=True)
-    assert "placeholder-like name" in post_anonymize(client, sql="SELECT tbl_0001").get_data(as_text=True)
-    assert "Paste a T-SQL script" in post_anonymize(client, sql="  ").get_data(as_text=True)
-    r = client.post("/deanonymize", data={"csrf_token": csrf(client), "sql": "SELECT 1"},
-                    content_type="multipart/form-data")
-    assert "Choose a job from this session" in r.get_data(as_text=True)
+def test_unexpected_errors_return_generic_500_and_log_class_only(client, monkeypatch, caplog):
+    import app.routers.anonymize as route_module
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("Customers table secret detail")
+
+    monkeypatch.setattr(route_module, "anonymize", boom)
+    caplog.set_level(logging.INFO)
+    r = post_anonymize(client)
+    assert r.status_code == 500
+    assert r.json() == {"error": {"code": "internal_error", "message": "Unexpected error."}}
+    assert r.headers["cache-control"] == "no-store"
+    logs = "\n".join(rec.getMessage() for rec in caplog.records)
+    assert "RuntimeError" in logs and "secret detail" not in logs and "Customers" not in logs
 
 
-def test_sql_is_autoescaped(client):
-    html = post_anonymize(client, sql="SELECT '<script>alert(1)</script>' AS x").get_data(as_text=True)
-    assert "<script>alert(1)</script>" not in html
+def test_untrusted_sql_is_returned_as_json_text_only(client):
+    r = post_anonymize(client, sql="SELECT '<script>alert(1)</script>' AS x")
+    assert r.headers["content-type"].startswith("application/json")
+    assert "<script>" not in r.json()["anonymized_sql"]
 
 
 def test_logs_contain_no_sql(client, caplog):
     caplog.set_level(logging.DEBUG)
-    post_anonymize(client)
-    client.post("/deanonymize", data={"csrf_token": csrf(client), "sql": "SELECT col_0001"},
-                content_type="multipart/form-data")
-    text = "\n".join(r.getMessage() for r in caplog.records)
-    assert "POST / 200" in text
+    job_id = post_anonymize(client).json()["job_id"]
+    post_deanonymize(client, "SELECT col_0001", mapping_job=job_id)
+    client.get("/api/jobs?kind=anonymize&page=1")
+    # server-side loggers only: httpx is the test client's own logger, not part of the API
+    text = "\n".join(rec.getMessage() for rec in caplog.records if not rec.name.startswith("httpx"))
+    assert "POST /api/anonymize 200" in text
+    assert "kind=anonymize" not in text  # no query strings
     for secret in ("CustomerName", "Customers", "EMEA", "secret comment", "col_0001"):
         assert secret not in text
+
+
+def test_concurrent_requests_share_the_store_safely(client):
+    app = client.app
+
+    def work(i: int) -> tuple[int, str, str]:
+        c = TestClient(app, base_url="https://testserver")
+        r = post_anonymize(c, sql=f"SELECT Col{i} FROM Table{i}")
+        job_id = r.json()["job_id"]
+        back = post_deanonymize(c, "SELECT col_0001 FROM obj_0001", mapping_job=job_id)
+        return r.status_code, job_id, back.json()["restored_sql"]
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(work, range(24)))
+    assert all(status == 200 for status, _, _ in results)
+    assert [restored for _, _, restored in results] == [f"SELECT Col{i} FROM Table{i}" for i in range(24)]
+    assert len({job_id for _, job_id, _ in results}) == 24
