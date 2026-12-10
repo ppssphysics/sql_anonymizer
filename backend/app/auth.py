@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -72,6 +73,8 @@ def generate_temporary_password() -> str:
 @dataclass
 class LoginResult:
     user: User | None  # None means: refused (same answer whatever the reason)
+    # For the audit trail only: the existing account a failed attempt targeted, if any.
+    known_user_id: "uuid.UUID | None" = None
 
 
 def _now() -> datetime:
@@ -98,13 +101,13 @@ def attempt_login(
     ok = verify_password(user.password_hash, password)  # always verify: constant work
     locked_until = _aware(user.locked_until)
     if not user.is_active or (locked_until is not None and locked_until > now):
-        return LoginResult(None)
+        return LoginResult(None, user.id)
     if not ok:
         user.failed_logins += 1
         if user.failed_logins >= max_failures:
             user.locked_until = now + timedelta(minutes=lock_minutes)
             user.failed_logins = 0
-        return LoginResult(None)
+        return LoginResult(None, user.id)
     user.failed_logins = 0
     user.locked_until = None
     user.last_login_at = now

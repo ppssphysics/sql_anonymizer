@@ -166,3 +166,33 @@ describe("HistoryView", () => {
     expect(screen.getByText("content not available")).toBeInTheDocument();
   });
 });
+
+describe("AuditView", () => {
+  it("shows events and sends the filters, with an inclusive end date", async () => {
+    const { AuditView } = await import("@/components/AuditView");
+    const page = {
+      items: [
+        { id: 2, ts: "2026-12-10T12:00:00Z", username: "alice", action: "download_mapping", outcome: "ok", job_id: "11111111-2222-3333-4444-555555555555", ip: "10.0.0.5", details: {} },
+        { id: 1, ts: "2026-12-10T11:00:00Z", username: null, action: "login_failed", outcome: "denied", job_id: null, ip: "10.0.0.9", details: { error_code: "x" } },
+      ],
+      page: 1,
+      pages: 1,
+      actions: ["login", "login_failed", "download_mapping"],
+    };
+    const calls = mockFetch({ "GET /api/admin/audit": () => ({ body: page }) });
+    render(<AuditView />);
+    expect(await screen.findByText("download_mapping", { selector: "code" })).toBeInTheDocument();
+    expect(screen.getByText("11111111")).toBeInTheDocument();
+    expect(screen.getByText("error_code=x")).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText("User"), "alice");
+    await userEvent.selectOptions(screen.getByLabelText(/Action/), "login_failed");
+    await userEvent.type(screen.getByLabelText("To"), "2026-12-10");
+    await userEvent.click(screen.getByRole("button", { name: "Filter" }));
+    await waitFor(() => expect(calls.length).toBeGreaterThan(1));
+    const fetched = (vi.mocked(fetch).mock.calls.at(-1)![0] as string);
+    expect(fetched).toContain("user=alice");
+    expect(fetched).toContain("action=login_failed");
+    expect(fetched).toContain("to=2026-12-11");
+  });
+});

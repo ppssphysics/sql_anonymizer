@@ -101,6 +101,7 @@ def _announce(username: str, password: str, generated: bool) -> None:
 
 
 def _cmd_create_user(args: argparse.Namespace) -> int:
+    from .audit import AuditLog
     from .auth import hash_password, validate_username
     from .repositories import UserRepository
 
@@ -113,8 +114,9 @@ def _cmd_create_user(args: argparse.Namespace) -> int:
         repo = UserRepository(db)
         if repo.get_by_username(username) is not None:
             raise SystemExit(f"error: user {username} already exists.")
-        repo.create(username, hash_password(password), role="admin" if args.admin else "user",
-                    must_change_password=True)
+        user = repo.create(username, hash_password(password), role="admin" if args.admin else "user",
+                           must_change_password=True)
+        AuditLog(db).record("user_created", user_id=user.id, role=user.role, by="cli")
         db.commit()
     print(f"Created {'admin' if args.admin else 'user'} {username}.")
     _announce(username, password, generated)
@@ -132,6 +134,7 @@ def _find(db, name: str):  # type: ignore[no-untyped-def]
 
 
 def _cmd_set_password(args: argparse.Namespace) -> int:
+    from .audit import AuditLog
     from .auth import hash_password
 
     password, generated = _read_password(args)
@@ -141,6 +144,7 @@ def _cmd_set_password(args: argparse.Namespace) -> int:
         user.must_change_password = True
         user.failed_logins = 0
         user.locked_until = None
+        AuditLog(db).record("password_reset", user_id=user.id, by="cli")
         db.commit()
         name = user.username
     print(f"Password reset for {name}.")
@@ -149,12 +153,15 @@ def _cmd_set_password(args: argparse.Namespace) -> int:
 
 
 def _cmd_set_active(args: argparse.Namespace, active: bool) -> int:
+    from .audit import AuditLog
+
     with _session() as db:
         user = _find(db, args.username)
         user.is_active = active
         if active:
             user.failed_logins = 0
             user.locked_until = None
+        AuditLog(db).record("user_enabled" if active else "user_disabled", user_id=user.id, by="cli")
         db.commit()
         name = user.username
     print(f"{'Enabled' if active else 'Disabled'} {name}.")

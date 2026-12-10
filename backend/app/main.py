@@ -25,7 +25,7 @@ from .errors import install_error_handlers
 from .middleware import AccessLogAndHeadersMiddleware
 from .purge import purge_expired
 from .restore_cache import MemoryCache
-from .routers import anonymize, health, jobs, session
+from .routers import admin, anonymize, health, jobs, session
 
 SESSION_COOKIE = "sqlanon_session"
 PURGE_INTERVAL_SECONDS = 3600
@@ -89,7 +89,7 @@ def create_app(config: Config | None = None, engine: Engine | None = None) -> Fa
     app.state.cipher = Cipher(cfg.DATA_ENCRYPTION_KEY) if cfg.STORE_MAPPINGS else None
     app.state.memory_cache = MemoryCache()
     install_error_handlers(app, cfg.MAX_CONTENT_LENGTH)
-    for module in (health, session, anonymize, jobs):
+    for module in (health, session, anonymize, jobs, admin):
         app.include_router(module.router, prefix="/api")
 
     # Last added = outermost. The access-log/headers middleware wraps everything.

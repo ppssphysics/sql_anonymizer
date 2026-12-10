@@ -53,3 +53,8 @@ button:disabled, a.button[aria-disabled="true"] { opacity:.5; cursor:not-allowed
 table.history { width:100%; }
 table.history td { vertical-align:top; }
 .actions-cell a { display:block; white-space:nowrap; }
+.filters { display:flex; flex-wrap:wrap; gap:.8rem; align-items:end; }
+.filters label { font-weight:normal; margin:0; }
+.filters input, .filters select { width:auto; }
+.kv { display:inline-block; margin-right:.6rem; }
+tr.outcome-denied td, tr.outcome-error td { background:var(--red); }

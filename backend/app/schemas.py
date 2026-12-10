@@ -7,7 +7,7 @@ models (``python -m app.cli openapi``), so change them here and regenerate.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -225,3 +225,22 @@ class JobList(_Model):
     items: list[JobSummary]
     page: int
     pages: int
+
+
+# ------------------------------------------------------------------ admin
+class AuditEventOut(_Model):
+    id: int
+    ts: datetime
+    username: str | None
+    action: str
+    outcome: Literal["ok", "denied", "error"]
+    job_id: str | None
+    ip: str | None
+    details: dict[str, Any]
+
+
+class AuditPage(_Model):
+    items: list[AuditEventOut]
+    page: int
+    pages: int
+    actions: list[str]

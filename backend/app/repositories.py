@@ -12,7 +12,7 @@ from datetime import datetime
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
-from .db import Job, User
+from .db import AuditEvent, Job, User
 
 
 class UserRepository:
@@ -61,15 +61,43 @@ class JobRepository:
         ).all()
         return list(rows), total
 
-    def purge_expired(self, now: datetime) -> list[uuid.UUID]:
-        """Delete the encrypted content of expired jobs; keep the metadata rows."""
-        stmt = select(Job.id).where(
+    def purge_expired(self, now: datetime) -> list[tuple[uuid.UUID, uuid.UUID]]:
+        """Delete the encrypted content of expired jobs; keep the metadata rows.
+        Returns (job_id, owner_id) pairs."""
+        stmt = select(Job.id, Job.user_id).where(
             Job.expires_at <= now,
             or_(Job.mapping_enc.is_not(None), Job.anonymized_sql_enc.is_not(None), Job.label_enc.is_not(None)),
         )
-        ids = list(self.db.scalars(stmt).all())
-        if ids:
+        pairs = [(job_id, user_id) for job_id, user_id in self.db.execute(stmt).all()]
+        if pairs:
             self.db.execute(
-                update(Job).where(Job.id.in_(ids)).values(mapping_enc=None, anonymized_sql_enc=None, label_enc=None)
+                update(Job).where(Job.id.in_([p[0] for p in pairs]))
+                .values(mapping_enc=None, anonymized_sql_enc=None, label_enc=None)
             )
-        return ids
+        return pairs
+
+
+class AuditRepository:
+    """Read side of the audit trail (admin page). The app never updates or deletes events."""
+
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def search(
+        self, *, username: str | None, action: str | None, since: datetime | None,
+        until: datetime | None, page: int, page_size: int,
+    ) -> tuple[list[tuple[AuditEvent, str | None]], int]:
+        stmt = select(AuditEvent, User.username).outerjoin(User, User.id == AuditEvent.user_id)
+        if username:
+            stmt = stmt.where(User.username == username)
+        if action:
+            stmt = stmt.where(AuditEvent.action == action)
+        if since is not None:
+            stmt = stmt.where(AuditEvent.ts >= since)
+        if until is not None:
+            stmt = stmt.where(AuditEvent.ts < until)
+        total = self.db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+        rows = self.db.execute(
+            stmt.order_by(AuditEvent.ts.desc(), AuditEvent.id.desc()).offset((page - 1) * page_size).limit(page_size)
+        ).all()
+        return [(e, u) for e, u in rows], total

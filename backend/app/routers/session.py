@@ -16,9 +16,10 @@ from ..auth import (
     hash_password,
     verify_password,
 )
+from ..audit import AuditLog
 from ..config import Config
 from ..db import User
-from ..deps import CurrentUser, DbSession, ReadyUser, csrf_token, current_user, get_config
+from ..deps import CurrentUser, DbSession, ReadyUser, csrf_token, current_user, get_config, record_failure
 from ..errors import ApiError
 from ..schemas import AppConfig, ErrorResponse, LoginRequest, PasswordChangeRequest, SessionInfo, UserInfo
 
@@ -54,10 +55,14 @@ def login(
         db, body.username, body.password,
         max_failures=cfg.LOGIN_MAX_FAILURES, lock_minutes=cfg.LOGIN_LOCK_MINUTES,
     )
+    audit = AuditLog(db, request)
     if result.user is None:
-        # Failed-attempt counters must be saved even though the request fails.
+        # The typed username is never recorded: only the id of an existing account it matched.
+        audit.record("login_failed", "denied", user_id=result.known_user_id)
+        # Failed-attempt counters (and the event) must be saved even though the request fails.
         db.commit()
         raise ApiError(401, "login_failed", LOGIN_FAILED_MESSAGE)
+    audit.record("login", user_id=result.user.id, role=result.user.role)
     # New session on login (prevents session fixation): only the user id and a fresh CSRF token.
     request.session.clear()
     request.session["user_id"] = str(result.user.id)
@@ -65,7 +70,13 @@ def login(
 
 
 @router.post("/logout", status_code=204, response_class=Response)
-def logout(request: Request) -> Response:
+def logout(request: Request, db: DbSession) -> Response:
+    raw = request.session.get("user_id")
+    if isinstance(raw, str):
+        try:
+            AuditLog(db, request).record("logout", user_id=current_user(request, db).id)
+        except ApiError:
+            pass  # the session was already invalid: nothing to record
     request.session.clear()
     return Response(status_code=204)
 
@@ -77,14 +88,19 @@ def logout(request: Request) -> Response:
     responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}},
 )
 def change_password(request: Request, body: PasswordChangeRequest, user: CurrentUser, db: DbSession) -> Response:
-    if not verify_password(user.password_hash, body.current_password):
-        raise ApiError(400, "wrong_password", "The current password is not correct.")
-    if body.new_password == body.current_password:
-        raise ApiError(400, "password_policy", "The new password must differ from the current one.")
     try:
-        check_password_policy(body.new_password)
-    except PasswordPolicyError as exc:
-        raise ApiError(400, "password_policy", str(exc)) from None
+        if not verify_password(user.password_hash, body.current_password):
+            raise ApiError(400, "wrong_password", "The current password is not correct.")
+        if body.new_password == body.current_password:
+            raise ApiError(400, "password_policy", "The new password must differ from the current one.")
+        try:
+            check_password_policy(body.new_password)
+        except PasswordPolicyError as exc:
+            raise ApiError(400, "password_policy", str(exc)) from None
+    except ApiError as exc:
+        record_failure(request, "password_changed", exc, user_id=user.id)
+        raise
+    AuditLog(db, request).record("password_changed", user_id=user.id, forced=user.must_change_password)
     user.password_hash = hash_password(body.new_password)
     user.must_change_password = False
     user.failed_logins = 0

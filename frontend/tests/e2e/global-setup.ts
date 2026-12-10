@@ -60,6 +60,13 @@ export default async function globalSetup(config: FullConfig) {
   process.env.E2E_USER = "e2e-user";
   process.env.E2E_PASSWORD = userFinal;
 
+  const adminTemp = rnd();
+  const adminFinal = rnd();
+  ensureUser(prefix, "e2e-admin", adminTemp, true);
+  await completePasswordChange(baseURL, "e2e-admin", adminTemp, adminFinal);
+  process.env.E2E_ADMIN = "e2e-admin";
+  process.env.E2E_ADMIN_PASSWORD = adminFinal;
+
   const newbieTemp = rnd(); // left with a pending forced change, for the first-login test
   ensureUser(prefix, "e2e-newbie", newbieTemp);
   process.env.E2E_NEWBIE = "e2e-newbie";

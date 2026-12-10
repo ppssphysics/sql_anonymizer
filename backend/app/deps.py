@@ -95,3 +95,13 @@ def require_admin(user: Annotated[User, Depends(require_ready_user)]) -> User:
 CurrentUser = Annotated[User, Depends(current_user)]
 ReadyUser = Annotated[User, Depends(require_ready_user)]
 AdminUser = Annotated[User, Depends(require_admin)]
+
+
+def record_failure(request: Request, action: str, exc: ApiError, *, user_id: uuid.UUID | None,
+                   job_id: uuid.UUID | None = None, **details: object) -> None:
+    """Audit a refused or failed action in its own transaction (the request's is rolled back)."""
+    from .audit import record_now
+
+    outcome = "denied" if exc.status in (401, 403, 404) else "error"
+    record_now(request.app.state.session_factory, request, action, outcome, user_id=user_id,
+               job_id=job_id, error_code=exc.code, **details)

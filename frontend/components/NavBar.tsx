@@ -34,6 +34,11 @@ export function NavBar() {
               {l.label}
             </Link>
           ))}
+          {user.role === "admin" && (
+            <Link href="/admin/audit" aria-current={path === "/admin/audit" ? "page" : undefined}>
+              Admin
+            </Link>
+          )}
         </nav>
       )}
       <span className="note">Nothing leaves this server: you copy the anonymized SQL to the AI yourself.</span>
