@@ -15,17 +15,12 @@ from .config import Config
 from .db import User, get_db
 from .errors import ApiError
 from .repositories import UserRepository
-from .session_store import JobStore
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
 def get_config(request: Request) -> Config:
     return request.app.state.config
-
-
-def get_store(request: Request) -> JobStore:
-    return request.app.state.job_store
 
 
 def csrf_token(request: Request) -> str:
@@ -48,15 +43,6 @@ def csrf_protect(request: Request) -> None:
     expected = request.session.get("csrf")
     if not isinstance(expected, str) or not hmac.compare_digest(sent, expected):
         raise ApiError(403, "csrf_failed", "Invalid or missing CSRF token. Reload the page and try again.")
-
-
-def session_jobs(request: Request) -> list[str]:
-    ids = request.session.get("jobs", [])
-    return [i for i in ids if isinstance(i, str)] if isinstance(ids, list) else []
-
-
-def set_session_jobs(request: Request, ids: list[str]) -> None:
-    request.session["jobs"] = ids
 
 
 DbSession = Annotated[Session, Depends(get_db, scope="function")]

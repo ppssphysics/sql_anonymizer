@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from fastapi import UploadFile
@@ -9,7 +10,6 @@ from fastapi import UploadFile
 from sqlanon import DecodeError, Mapping, MappingError, decode_sql_bytes
 
 from .errors import ApiError
-from .session_store import JobStore
 
 ALLOWED_EXTENSIONS = (".sql", ".txt")
 MAPPING_EXTENSIONS = (".json",)
@@ -48,10 +48,10 @@ def read_mapping(
     job_id: str | None,
     upload: UploadFile | None,
     *,
-    store: JobStore,
-    session_ids: list[str],
+    from_job: Callable[[str], Mapping],
     required: bool,
 ) -> Mapping | None:
+    """The mapping from an uploaded JSON file, else from one of the user's jobs."""
     if _has_file(upload):
         assert upload is not None and upload.filename
         if not upload.filename.lower().endswith(MAPPING_EXTENSIONS):
@@ -61,18 +61,7 @@ def read_mapping(
         except MappingError as exc:
             raise ApiError(400, "invalid_mapping", f"Invalid mapping file: {exc}") from None
     if job_id:
-        job = store.get(session_ids, job_id)
-        if job is None or job.mapping is None or job.kind != "anonymize":
-            raise ApiError(
-                400, "job_unavailable",
-                "That job has expired or does not exist. Upload the JSON mapping instead.",
-            )
-        return job.mapping
+        return from_job(job_id)
     if required:
         raise ApiError(400, "mapping_required", "Choose one of your jobs or upload a mapping JSON file.")
     return None
-
-
-def label_for(sql: str) -> str:
-    first = next((ln.strip() for ln in sql.splitlines() if ln.strip()), "(empty)")
-    return first[:70] + ("…" if len(first) > 70 else "")

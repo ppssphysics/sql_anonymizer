@@ -9,6 +9,7 @@
                          reset a password to a new temporary one (must be changed at next login)
   disable-user NAME      block an account (takes effect on its next request)
   enable-user NAME       re-enable an account and clear any lockout
+  purge-expired          delete the stored content of expired jobs (also runs hourly in the API)
 
 User commands read DATABASE_URL from the environment, e.g. inside the api container:
   docker compose exec api python -m app.cli create-user alice --admin
@@ -160,6 +161,19 @@ def _cmd_set_active(args: argparse.Namespace, active: bool) -> int:
     return 0
 
 
+def _cmd_purge(_args: argparse.Namespace) -> int:
+    from sqlalchemy.orm import sessionmaker
+
+    from .purge import purge_expired
+
+    db = _session()
+    factory = sessionmaker(db.get_bind())
+    db.close()
+    ids = purge_expired(factory)
+    print(f"Purged the content of {len(ids)} expired job(s).")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -184,6 +198,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("enable-user", help="re-enable an account and clear any lockout")
     p.add_argument("username")
     p.set_defaults(func=lambda a: _cmd_set_active(a, True))
+    p = sub.add_parser("purge-expired", help="delete the stored content of expired jobs")
+    p.set_defaults(func=_cmd_purge)
     args = parser.parse_args(argv)
     return args.func(args)
 

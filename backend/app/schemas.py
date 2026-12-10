@@ -208,10 +208,17 @@ class JobSummary(_Model):
     job_id: str
     kind: Literal["anonymize", "restore"]
     created_at: datetime
+    expires_at: datetime
     label: str
     leak_ok: bool
+    original_chars: int
+    output_chars: int
+    placeholder_counts: dict[str, int]
+    report_counts: dict[str, int] | None
+    parent_job_id: str | None
     has_mapping: bool
     has_anonymized_sql: bool
+    has_restored_sql: bool
 
 
 class JobList(_Model):

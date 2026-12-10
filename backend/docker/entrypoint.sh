@@ -5,6 +5,7 @@ set -eu
 
 python -m app.cli wait-db --timeout "${DB_WAIT_SECONDS:-60}"
 alembic upgrade head
+python -m app.cli purge-expired
 
 PROXY_FLAGS=""
 if [ "${TRUST_PROXY:-false}" = "true" ]; then

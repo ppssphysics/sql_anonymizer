@@ -1,12 +1,16 @@
 """FastAPI application factory.
 
 Run:  uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8080 --workers 1 --no-access-log
-Keep ONE worker: jobs (and later the restored-SQL cache) live in this process's memory.
+Keep ONE worker: restored SQL (and, with STORE_MAPPINGS=false, mappings) live in this process's
+memory.
 """
 
 from __future__ import annotations
 
 import logging
+import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 from sqlalchemy.engine import Engine
@@ -19,10 +23,35 @@ from .db import make_engine
 from .deps import csrf_protect
 from .errors import install_error_handlers
 from .middleware import AccessLogAndHeadersMiddleware
+from .purge import purge_expired
+from .restore_cache import MemoryCache
 from .routers import anonymize, health, jobs, session
-from .session_store import JobStore
 
 SESSION_COOKIE = "sqlanon_session"
+PURGE_INTERVAL_SECONDS = 3600
+purge_log = logging.getLogger("sqlanon.purge")
+
+
+def _purge_loop(app: FastAPI, stop: threading.Event) -> None:
+    while not stop.wait(PURGE_INTERVAL_SECONDS):
+        try:
+            n = len(purge_expired(app.state.session_factory))
+            if n:
+                purge_log.info("purged the content of %d expired job(s)", n)
+        except Exception as exc:  # noqa: BLE001 - keep the loop alive; class name only
+            purge_log.error("purge failed: %s", type(exc).__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Hourly purge of expired job content in a background thread (also run at container start)."""
+    stop = threading.Event()
+    thread = threading.Thread(target=_purge_loop, args=(app, stop), name="purge", daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
 
 
 def configure_logging() -> None:
@@ -52,14 +81,13 @@ def create_app(config: Config | None = None, engine: Engine | None = None) -> Fa
         dependencies=[Depends(csrf_protect)],
         # Starlette caps text fields at 1 MB by default; a pasted script may be larger.
         form_limits={"max_part_size": cfg.MAX_CONTENT_LENGTH, "max_files": 4, "max_fields": 20},
+        lifespan=lifespan,
     )
     app.state.config = cfg
     app.state.engine = engine if engine is not None else make_engine(cfg.DATABASE_URL)
     app.state.session_factory = sessionmaker(app.state.engine, expire_on_commit=False)
     app.state.cipher = Cipher(cfg.DATA_ENCRYPTION_KEY) if cfg.STORE_MAPPINGS else None
-    app.state.job_store = JobStore(
-        ttl_seconds=cfg.SESSION_TTL_HOURS * 3600, max_jobs_per_session=cfg.MAX_JOBS_PER_SESSION
-    )
+    app.state.memory_cache = MemoryCache()
     install_error_handlers(app, cfg.MAX_CONTENT_LENGTH)
     for module in (health, session, anonymize, jobs):
         app.include_router(module.router, prefix="/api")

@@ -2,7 +2,13 @@ import { downloads, type AnonymizeResponse } from "@/lib/api";
 import { Banner } from "./Banner";
 import { CopyButton } from "./CopyButton";
 
-export function AnonymizeResult({ result }: { result: AnonymizeResponse }) {
+type Props = {
+  result: AnonymizeResponse;
+  /** Days the mapping is kept on the server, or null when it is kept in memory only. */
+  retentionDays?: number | null;
+};
+
+export function AnonymizeResult({ result, retentionDays = null }: Props) {
   const { leak_report: leak, stats } = result;
   return (
     <section className="result" aria-label="Anonymization result">
@@ -80,6 +86,9 @@ export function AnonymizeResult({ result }: { result: AnonymizeResponse }) {
       <h2>Mapping</h2>
       <div className="confidential">
         <strong>Confidential: keep internal, never send to the AI.</strong> It contains the real names and values.{" "}
+        {retentionDays !== null
+          ? `It is stored encrypted on this server for ${retentionDays} days (see History).`
+          : "It is kept in this server's memory only and is lost when the server restarts."}{" "}
         <a className="button" href={downloads.mapping(result.job_id)}>
           Download mapping (.json)
         </a>

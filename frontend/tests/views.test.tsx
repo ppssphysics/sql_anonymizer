@@ -16,6 +16,15 @@ const CONFIG = {
 const SESSION = { authenticated: false, user: null, csrf_token: "tok-123" };
 const JOBS = { items: [], page: 1, pages: 1 };
 
+function job(id: string, label: string, overrides: Record<string, unknown> = {}) {
+  return {
+    job_id: id, kind: "anonymize", created_at: "2026-12-10T12:00:00Z", expires_at: "2027-01-09T12:00:00Z",
+    label, leak_ok: true, original_chars: 20, output_chars: 25, placeholder_counts: { col: 1, obj: 1 },
+    report_counts: null, parent_job_id: null, has_mapping: true, has_anonymized_sql: true, has_restored_sql: false,
+    ...overrides,
+  };
+}
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe("AnonymizeView", () => {
@@ -100,11 +109,20 @@ describe("AnonymizeView", () => {
 });
 
 describe("DeanonymizeView", () => {
+  it("preselects the job passed from the history page", async () => {
+    mockFetch({
+      "GET /api/jobs": () => ({ body: { items: [job("job-1", "SELECT a FROM t"), job("job-2", "SELECT b FROM u")], page: 1, pages: 1 } }),
+      "GET /api/session": () => ({ body: SESSION }),
+    });
+    render(<DeanonymizeView initialJob="job-2" />);
+    await waitFor(() => expect(screen.getByLabelText("From your jobs")).toHaveValue("job-2"));
+  });
+
   it("uses the chosen session job as mapping source", async () => {
     const calls = mockFetch({
       "GET /api/jobs": () => ({
         body: {
-          items: [{ job_id: "job-1", kind: "anonymize", created_at: "2026-12-10T12:00:00Z", label: "SELECT a FROM t", leak_ok: true, has_mapping: true, has_anonymized_sql: true }],
+          items: [job("job-1", "SELECT a FROM t")],
           page: 1,
           pages: 1,
         },
@@ -120,5 +138,31 @@ describe("DeanonymizeView", () => {
     expect(await screen.findByLabelText("Restored SQL")).toHaveValue("SELECT CustomerName FROM Customers");
     const form = calls.find((c) => c.key === "POST /api/deanonymize")!.init!.body as FormData;
     expect(form.get("mapping_job")).toBe("job-1");
+  });
+});
+
+describe("HistoryView", () => {
+  it("lists jobs with the actions that are still available", async () => {
+    const { HistoryView } = await import("@/components/HistoryView");
+    mockFetch({
+      "GET /api/jobs": () => ({
+        body: {
+          items: [
+            job("r-1", "SELECT x FROM y", { kind: "restore", has_mapping: false, has_anonymized_sql: false, has_restored_sql: true, report_counts: { restored: 4, near_misses: 1 } }),
+            job("a-1", "SELECT a FROM t"),
+            job("a-0", "SELECT old FROM t", { has_mapping: false, has_anonymized_sql: false }),
+          ],
+          page: 1,
+          pages: 1,
+        },
+      }),
+    });
+    render(<HistoryView />);
+    expect(await screen.findByText("SELECT a FROM t")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Restore with this mapping" })).toHaveAttribute("href", "/deanonymize?job=a-1");
+    expect(screen.getByRole("link", { name: "Mapping" })).toHaveAttribute("href", "/api/jobs/a-1/mapping.json");
+    expect(screen.getByRole("link", { name: "Restored SQL" })).toHaveAttribute("href", "/api/jobs/r-1/restored.sql");
+    expect(screen.getByText("1 near miss(es)")).toBeInTheDocument();
+    expect(screen.getByText("content not available")).toBeInTheDocument();
   });
 });

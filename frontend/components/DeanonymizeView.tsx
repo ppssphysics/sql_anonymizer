@@ -7,13 +7,13 @@ import { ErrorBanner } from "./ErrorBanner";
 import { JobSelect } from "./JobSelect";
 import { SqlInput } from "./SqlInput";
 
-export function DeanonymizeView() {
+export function DeanonymizeView({ initialJob = "" }: { initialJob?: string }) {
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [sql, setSql] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [fileKey, setFileKey] = useState(0);
   const [inputOpen, setInputOpen] = useState(true);
-  const [mappingJob, setMappingJob] = useState("");
+  const [mappingJob, setMappingJob] = useState(initialJob);
   const [mappingFile, setMappingFile] = useState<File | null>(null);
   const [result, setResult] = useState<DeanonymizeResponse | null>(null);
   const [error, setError] = useState<unknown>(null);

@@ -146,7 +146,7 @@ export function AnonymizeView() {
           </button>
         </div>
       </form>
-      {result && <AnonymizeResult result={result} />}
+      {result && <AnonymizeResult result={result} retentionDays={config?.retention_days ?? null} />}
     </>
   );
 }

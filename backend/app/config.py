@@ -49,7 +49,6 @@ class Config:
     SESSION_TTL_HOURS: float = 8.0
     # None means: secure cookies in production, plain cookies in development.
     SESSION_COOKIE_SECURE: bool | None = None
-    MAX_JOBS_PER_SESSION: int = 20
     ALLOWLIST: tuple[str, ...] = field(default_factory=lambda: tuple(DEFAULT_ALLOWLIST))
     ANONYMIZE_NUMBERS: bool = False
     ANONYMIZE_ALIASES: bool = True
@@ -85,7 +84,6 @@ class Config:
         c.SESSION_TTL_HOURS = _float(env, "SESSION_TTL_HOURS", c.SESSION_TTL_HOURS)
         if env.get("SESSION_COOKIE_SECURE", "").strip():
             c.SESSION_COOKIE_SECURE = _bool(env.get("SESSION_COOKIE_SECURE"), True)
-        c.MAX_JOBS_PER_SESSION = _int(env, "MAX_JOBS_PER_SESSION", c.MAX_JOBS_PER_SESSION)
         if env.get("ALLOWLIST", "").strip():
             c.ALLOWLIST = tuple(a.strip() for a in env["ALLOWLIST"].split(",") if a.strip())
         c.ANONYMIZE_NUMBERS = _bool(env.get("ANONYMIZE_NUMBERS"), c.ANONYMIZE_NUMBERS)

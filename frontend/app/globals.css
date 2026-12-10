@@ -50,3 +50,6 @@ button:disabled, a.button[aria-disabled="true"] { opacity:.5; cursor:not-allowed
 .pager { display:flex; gap:.5rem; align-items:center; margin:.5rem 0; }
 .card.narrow { max-width:420px; }
 .top .user button { margin:0 0 0 .5rem; padding:.2rem .6rem; }
+table.history { width:100%; }
+table.history td { vertical-align:top; }
+.actions-cell a { display:block; white-space:nowrap; }

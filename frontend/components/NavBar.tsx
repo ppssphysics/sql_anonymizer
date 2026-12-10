@@ -8,6 +8,7 @@ import { useSession } from "./SessionProvider";
 const LINKS = [
   { href: "/", label: "1. Anonymize" },
   { href: "/deanonymize", label: "2. De-anonymize" },
+  { href: "/history", label: "History" },
 ];
 
 export function NavBar() {
@@ -35,7 +36,7 @@ export function NavBar() {
           ))}
         </nav>
       )}
-      <span className="note">Nothing leaves this server. Download the mapping JSON to keep a portable copy.</span>
+      <span className="note">Nothing leaves this server: you copy the anonymized SQL to the AI yourself.</span>
       {user && (
         <span className="user">
           {user.username}

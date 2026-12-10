@@ -70,9 +70,9 @@ def test_refuses_to_start_without_database_or_encryption_key_in_production():
 
 def test_config_from_env():
     c = Config.from_env({"SECRET_KEY": "x", "ALLOWLIST": "dbo, Common", "ANONYMIZE_NUMBERS": "true",
-                         "MAX_JOBS_PER_SESSION": "3", "SESSION_COOKIE_SECURE": "false",
+                         "JOB_RETENTION_DAYS": "3", "SESSION_COOKIE_SECURE": "false",
                          "SQLANON_ENV": "development"})
-    assert c.ALLOWLIST == ("dbo", "Common") and c.ANONYMIZE_NUMBERS and c.MAX_JOBS_PER_SESSION == 3
+    assert c.ALLOWLIST == ("dbo", "Common") and c.ANONYMIZE_NUMBERS and c.JOB_RETENTION_DAYS == 3
     assert c.cookie_secure is False
     assert Config(SECRET_KEY="x").cookie_secure is True  # production default
     assert c.DATABASE_URL.startswith("sqlite")  # development default
@@ -214,7 +214,7 @@ def test_session_job_listing(client):
     assert client.get("/api/jobs?kind=restore").json()["items"] == []
 
 
-def test_session_cookie_holds_only_ids():
+def test_session_cookie_holds_only_the_user_id_and_csrf_token():
     import base64
 
     from itsdangerous import TimestampSigner
@@ -224,16 +224,8 @@ def test_session_cookie_holds_only_ids():
     raw = c.cookies.get("sqlanon_session")
     payload = TimestampSigner("test-key").unsign(raw)
     data = json.loads(base64.b64decode(payload))
-    assert set(data) == {"csrf", "jobs", "user_id", "seen"}
-    assert all(re.fullmatch(r"[0-9a-f-]{36}", j) for j in data["jobs"])
-
-
-def test_job_cap_per_session():
-    c = make_client(MAX_JOBS_PER_SESSION=2)
-    for i in range(3):
-        post_anonymize(c, sql=f"SELECT x FROM t{i}")
-    assert len(c.get("/api/jobs").json()["items"]) == 2
-    assert len(c.app.state.job_store) == 2
+    assert set(data) == {"csrf", "user_id", "seen"}  # no SQL, no mapping, no job list
+    assert re.fullmatch(r"[0-9a-f-]{36}", data["user_id"])
 
 
 # ------------------------------------------------------------------ blocking and limits
@@ -307,8 +299,10 @@ def test_user_errors_carry_code_line_and_column(client):
     assert err["code"] == "empty_input" and "Paste a T-SQL script" in err["message"]
     err = post_deanonymize(client, "SELECT 1").json()["error"]
     assert err["code"] == "mapping_required"
-    err = post_deanonymize(client, "SELECT 1", mapping_job="00000000-0000-0000-0000-000000000000").json()["error"]
-    assert err["code"] == "job_unavailable"
+    r = post_deanonymize(client, "SELECT 1", mapping_job="00000000-0000-0000-0000-000000000000")
+    assert r.status_code == 404 and r.json()["error"]["code"] == "not_found"
+    r = post_deanonymize(client, "SELECT 1", mapping_job="not-a-uuid")
+    assert r.status_code == 404
 
 
 def test_validation_errors_do_not_echo_input(client):
