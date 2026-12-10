@@ -44,3 +44,17 @@ export async function logIn(page: Page, user = process.env.E2E_USER!, password =
   await page.getByRole("button", { name: "Log in" }).click();
   await page.waitForURL((url) => url.pathname !== "/login");
 }
+
+/** The text of the lines a CodeMirror editor has rendered, by its label. CodeMirror only renders
+ * lines near the viewport, so for long text this is a prefix: compare long text with the
+ * downloaded file instead. */
+export async function editorText(page: Page, label: string): Promise<string> {
+  const content = page.getByLabel(label, { exact: true });
+  await content.waitFor();
+  return content.locator(".cm-line").evaluateAll((lines) => lines.map((l) => l.textContent ?? "").join("\n"));
+}
+
+export async function logOut(page: Page) {
+  await page.getByRole("button", { name: /Account menu/ }).click();
+  await page.getByRole("menuitem", { name: "Log out" }).click();
+}

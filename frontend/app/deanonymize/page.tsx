@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { DeanonymizeView } from "@/components/DeanonymizeView";
+import { RestoreView } from "@/components/restore/restore-view";
 
-export const metadata: Metadata = { title: "De-anonymize · SQL Anonymizer" };
+export const metadata: Metadata = { title: "Restore · SQL Anonymizer" };
 
-export default async function DeanonymizePage({ searchParams }: { searchParams: Promise<{ job?: string | string[] }> }) {
+export default async function RestorePage({ searchParams }: { searchParams: Promise<{ job?: string | string[] }> }) {
   const { job } = await searchParams;
-  return <DeanonymizeView initialJob={typeof job === "string" ? job : ""} />;
+  return <RestoreView initialJob={typeof job === "string" ? job : ""} />;
 }

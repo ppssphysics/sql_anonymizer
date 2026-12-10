@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { LoginView } from "@/components/LoginView";
-import { PasswordView } from "@/components/PasswordView";
+import { LoginView } from "@/components/auth/login-view";
+import { PasswordView } from "@/components/auth/password-view";
 import { api, ApiError } from "@/lib/api";
 import { loginUrl, safeNext } from "@/lib/nav";
 import { mockFetch } from "./fixtures";
@@ -12,14 +12,16 @@ const ALICE = { authenticated: true, user: { username: "alice", role: "user", mu
 let assign: ReturnType<typeof vi.fn>;
 function stubLocation(pathname: string) {
   assign = vi.fn();
-  Object.defineProperty(window, "location", {
-    value: { ...window.location, pathname, assign },
-    writable: true,
-    configurable: true,
-  });
+  Object.defineProperty(window, "location", { value: { ...window.location, pathname, assign }, writable: true, configurable: true });
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+async function fillLogin(user: string, password: string) {
+  await userEvent.type(screen.getByLabelText("Username"), user);
+  await userEvent.type(screen.getByLabelText("Password"), password);
+  await userEvent.click(screen.getByRole("button", { name: "Log in" }));
+}
 
 describe("safeNext (no open redirects)", () => {
   it.each([
@@ -51,9 +53,7 @@ describe("LoginView", () => {
     stubLocation("/login");
     const calls = mockFetch({ "GET /api/session": () => ({ body: ANON }), "POST /api/login": () => ({ body: ALICE }) });
     render(<LoginView next="/deanonymize" />);
-    await userEvent.type(screen.getByLabelText("Username"), "alice");
-    await userEvent.type(screen.getByLabelText("Password"), "correct horse battery staple");
-    await userEvent.click(screen.getByRole("button", { name: "Log in" }));
+    await fillLogin("alice", "correct horse battery staple");
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/deanonymize"));
     const post = calls.find((c) => c.key === "POST /api/login")!;
     expect((post.init!.headers as Record<string, string>)["X-CSRF-Token"]).toBe("t0");
@@ -64,9 +64,7 @@ describe("LoginView", () => {
     stubLocation("/login");
     mockFetch({ "GET /api/session": () => ({ body: ANON }), "POST /api/login": () => ({ body: ALICE }) });
     render(<LoginView next="//evil.example" />);
-    await userEvent.type(screen.getByLabelText("Username"), "alice");
-    await userEvent.type(screen.getByLabelText("Password"), "x");
-    await userEvent.click(screen.getByRole("button", { name: "Log in" }));
+    await fillLogin("alice", "x");
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/"));
   });
 
@@ -75,9 +73,7 @@ describe("LoginView", () => {
     const forced = { ...ALICE, user: { ...ALICE.user, must_change_password: true } };
     mockFetch({ "GET /api/session": () => ({ body: ANON }), "POST /api/login": () => ({ body: forced }) });
     render(<LoginView next="/deanonymize" />);
-    await userEvent.type(screen.getByLabelText("Username"), "alice");
-    await userEvent.type(screen.getByLabelText("Password"), "x");
-    await userEvent.click(screen.getByRole("button", { name: "Log in" }));
+    await fillLogin("alice", "x");
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/account/password"));
   });
 
@@ -88,26 +84,28 @@ describe("LoginView", () => {
       "POST /api/login": () => ({ status: 401, body: { error: { code: "login_failed", message: "Invalid username or password, or the account is temporarily locked." } } }),
     });
     render(<LoginView next={null} />);
-    await userEvent.type(screen.getByLabelText("Username"), "alice");
-    await userEvent.type(screen.getByLabelText("Password"), "wrong");
-    await userEvent.click(screen.getByRole("button", { name: "Log in" }));
+    await fillLogin("alice", "wrong");
     expect(await screen.findByRole("alert")).toHaveTextContent("Invalid username or password");
     expect(screen.getByLabelText("Password")).toHaveValue("");
-    expect(assign).not.toHaveBeenCalled(); // a failed login is not a redirect-to-login 401
+    expect(assign).not.toHaveBeenCalled();
   });
 });
 
 describe("PasswordView", () => {
-  it("checks that both new passwords match before calling the API", async () => {
+  it("checks the rules live and only enables the button when they are met", async () => {
     stubLocation("/account/password");
-    const calls = mockFetch({ "GET /api/session": () => ({ body: ALICE }) });
+    const calls = mockFetch({ "GET /api/session": () => ({ body: ALICE }), "POST /api/account/password": () => ({ status: 204, body: null }) });
     render(<PasswordView />);
+    const submit = screen.getByRole("button", { name: "Change password" });
+    expect(submit).toBeDisabled();
     await userEvent.type(screen.getByLabelText("Current password"), "old password 123");
-    await userEvent.type(screen.getByLabelText(/New password/), "a new passphrase 1");
+    await userEvent.type(screen.getByLabelText("New password"), "a new passphrase 1");
     await userEvent.type(screen.getByLabelText("Repeat the new password"), "a new passphrase 2");
-    await userEvent.click(screen.getByRole("button", { name: "Change password" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("do not match");
+    expect(submit).toBeDisabled();
     expect(calls.some((c) => c.key === "POST /api/account/password")).toBe(false);
+    await userEvent.clear(screen.getByLabelText("Repeat the new password"));
+    await userEvent.type(screen.getByLabelText("Repeat the new password"), "a new passphrase 1");
+    expect(submit).toBeEnabled();
   });
 });
 

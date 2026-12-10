@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { execSync } from "node:child_process";
-import { guard, logIn } from "./helpers";
+import { editorText, guard, logIn } from "./helpers";
 
 // E2E_RESTART_CMD restarts the API, e.g. "docker compose restart api web".
 test("a job survives a restart and is usable from another browser", async ({ browser }, testInfo) => {
@@ -11,9 +11,10 @@ test("a job survives a restart and is usable from another browser", async ({ bro
   const ctx1 = await browser.newContext({ baseURL });
   const page1 = await ctx1.newPage();
   await logIn(page1);
-  await page1.getByLabel("T-SQL script").fill("SELECT o.OrderTotal FROM Sales.Orders o WHERE o.Region = 'Persisted-EMEA'");
-  await page1.getByRole("button", { name: "Anonymize" }).click();
-  const anonymized = await page1.getByLabel("Anonymized SQL").inputValue();
+  await page1.getByLabel("T-SQL script", { exact: true }).fill("SELECT o.OrderTotal FROM Sales.Orders o WHERE o.Region = 'Persisted-EMEA'");
+  await page1.getByRole("button", { name: "Anonymize", exact: true }).click();
+  await page1.getByText("Leak check passed").waitFor();
+  const anonymized = await editorText(page1, "Anonymized SQL");
   await ctx1.close();
 
   // Restart the containers: in-memory state is gone
@@ -32,11 +33,11 @@ test("a job survives a restart and is usable from another browser", async ({ bro
   await row.getByRole("link", { name: "Restore with this mapping" }).click();
   await expect(page2).toHaveURL(/\/deanonymize\?job=/);
   // the "AI" renamed the alias everywhere
-  await page2.getByLabel("SQL returned by the AI").fill(anonymized.replaceAll("a_0001", "ord"));
+  await page2.getByLabel("SQL returned by the AI", { exact: true }).fill(anonymized.replaceAll("a_0001", "ord"));
   await page2.getByRole("button", { name: "Restore names" }).click();
-  await expect(page2.getByLabel("Restored SQL")).toHaveValue(
-    "SELECT ord.OrderTotal FROM Sales.Orders ord WHERE ord.Region = 'Persisted-EMEA'",
-  );
+  await expect
+    .poll(() => editorText(page2, "Restored SQL"))
+    .toBe("SELECT ord.OrderTotal FROM Sales.Orders ord WHERE ord.Region = 'Persisted-EMEA'");
   await g.assertClean();
   await ctx2.close();
 });

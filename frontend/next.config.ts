@@ -11,6 +11,12 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // No remote images or optimisation service.
   images: { unoptimized: true },
+  // Tailwind CSS v4, compiled at build time (no runtime CSS-in-JS).
+  turbopack: {
+    rules: {
+      "*.css": { loaders: ["@tailwindcss/turbopack"] },
+    },
+  },
   experimental: {
     // Because this app has a proxy.ts, Next buffers request bodies and silently truncates them
     // at 10 MB by default, even on /api routes the proxy does not match. A truncated upload makes

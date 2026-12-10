@@ -18,12 +18,35 @@ export function anonymizeResponse(overrides: Partial<AnonymizeResponse> = {}): A
     },
     kept_words: [{ word: "SELECT", reason: "keyword", count: 1 }],
     mapping_entries: [
+      { placeholder: "a_0001", original: "c", original_token: "c", kinds: ["alias"], occurrences: 2 },
+      { placeholder: "col_0001", original: "CustomerName", original_token: "CustomerName", kinds: ["column"], occurrences: 1 },
       { placeholder: "obj_0001", original: "Customers", original_token: "Customers", kinds: ["object"], occurrences: 1 },
     ],
     mapping_filename: "mapping_11111111_20261210-1200.json",
     ...overrides,
   };
 }
+
+export function job(id: string, label: string, overrides: Record<string, unknown> = {}) {
+  return {
+    job_id: id, kind: "anonymize", created_at: new Date(Date.now() - 3600_000).toISOString(),
+    expires_at: new Date(Date.now() + 29 * 86400_000).toISOString(),
+    label, leak_ok: true, original_chars: 20, output_chars: 25, placeholder_counts: { col: 1, obj: 1 },
+    report_counts: null, parent_job_id: null, has_mapping: true, has_anonymized_sql: true, has_restored_sql: false,
+    ...overrides,
+  };
+}
+
+export const CONFIG = {
+  allowlist: ["dbo", "sys"],
+  anonymize_numbers: false,
+  anonymize_aliases: true,
+  max_upload_bytes: 10485760,
+  ai_instructions: "You are optimizing...",
+  store_mappings: true,
+  retention_days: 30,
+};
+export const SESSION = { authenticated: true, user: { username: "alice", role: "user", must_change_password: false }, csrf_token: "tok-123" };
 
 export function deanonymizeResponse(overrides: Partial<DeanonymizeResponse> = {}): DeanonymizeResponse {
   return {

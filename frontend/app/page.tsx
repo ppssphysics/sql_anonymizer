@@ -1,4 +1,4 @@
-import { AnonymizeView } from "@/components/AnonymizeView";
+import { AnonymizeView } from "@/components/anonymize/anonymize-view";
 
 export default function AnonymizePage() {
   return <AnonymizeView />;

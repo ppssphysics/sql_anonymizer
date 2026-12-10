@@ -1,26 +1,38 @@
+import "@fontsource-variable/ibm-plex-sans/wght.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
+import "@fontsource/ibm-plex-mono/600.css";
+import "./globals.css";
+
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import type { ReactNode } from "react";
-import { NavBar } from "@/components/NavBar";
+import { NonceProvider } from "@/components/nonce";
 import { SessionProvider } from "@/components/SessionProvider";
-import "./globals.css";
+import { AppShell } from "@/components/shell/app-shell";
+import { ToastProvider } from "@/components/ui/toast";
 
 export const metadata: Metadata = {
   title: "SQL Anonymizer",
+  description: "Anonymize T-SQL before asking an AI, then restore the real names.",
   robots: { index: false, follow: false },
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   // Reading the request headers makes every page dynamically rendered, which the per-request
-  // CSP nonce set in proxy.ts requires.
-  await headers();
+  // CSP nonce set in proxy.ts requires. The nonce is also handed to the SQL editor, which
+  // injects its own <style> elements.
+  const nonce = (await headers()).get("x-nonce") ?? "";
   return (
     <html lang="en">
       <body>
-        <SessionProvider>
-          <NavBar />
-          <main>{children}</main>
-        </SessionProvider>
+        <NonceProvider nonce={nonce}>
+          <SessionProvider>
+            <ToastProvider>
+              <AppShell>{children}</AppShell>
+            </ToastProvider>
+          </SessionProvider>
+        </NonceProvider>
       </body>
     </html>
   );

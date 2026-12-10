@@ -1,60 +1,153 @@
-:root { --fg:#1f2328; --muted:#59636e; --border:#d1d9e0; --bg:#f6f8fa; --accent:#0b5cad;
-        --green:#e6f4ea; --green-b:#2e7d32; --red:#fdecea; --red-b:#c62828; --amber:#fff7e0; --amber-b:#b26a00; }
-* { box-sizing: border-box; }
-body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:#fff; }
-header.top { display:flex; flex-wrap:wrap; gap:1rem; align-items:center; padding:.6rem 1.5rem; border-bottom:1px solid var(--border); background:var(--bg); }
-.brand { font-weight:700; }
-nav a { margin-right:1rem; color:var(--accent); text-decoration:none; padding:.2rem 0; }
-nav a[aria-current="page"] { font-weight:600; border-bottom:2px solid var(--accent); }
-.note { color:var(--muted); font-size:.85rem; margin-left:auto; }
-main { max-width:1200px; margin:0 auto; padding:1rem 1.5rem 3rem; }
-h1 { font-size:1.5rem; margin:.5rem 0; } h2 { font-size:1.15rem; margin:1.5rem 0 .5rem; } h3 { font-size:1rem; margin:1rem 0 .3rem; }
-.muted { color:var(--muted); } .small { font-size:.85rem; }
-.card { border:1px solid var(--border); border-radius:8px; padding:1rem; background:#fff; }
-label { display:block; font-weight:600; margin:.3rem 0; }
-.options label { font-weight:normal; }
-textarea, input[type=text], select { width:100%; font:inherit; padding:.5rem; border:1px solid var(--border); border-radius:6px; }
-textarea { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size:13px; }
-textarea.code { background:var(--bg); white-space:pre; overflow:auto; }
-select { width:auto; max-width:100%; }
-.row { margin:.5rem 0; }
-fieldset { border:1px solid var(--border); border-radius:6px; margin:.6rem 0; }
-details { margin:.8rem 0; } summary { cursor:pointer; font-weight:600; }
-button, a.button { display:inline-block; font:inherit; padding:.45rem .9rem; margin:.5rem .4rem .2rem 0; border:1px solid var(--border);
-  border-radius:6px; background:#fff; color:var(--fg); cursor:pointer; text-decoration:none; }
-button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
-button:hover, a.button:hover { filter:brightness(.95); }
-.banner { padding:.6rem .9rem; border-radius:6px; margin:.6rem 0; border-left:4px solid; }
-.banner.green { background:var(--green); border-color:var(--green-b); }
-.banner.red { background:var(--red); border-color:var(--red-b); }
-.banner.amber { background:var(--amber); border-color:var(--amber-b); }
-.confidential { border:2px dashed var(--red-b); padding:.6rem .9rem; border-radius:6px; background:var(--red); }
-table { border-collapse:collapse; margin:.4rem 0; font-size:.9rem; }
-th, td { text-align:left; padding:.25rem .6rem; border-bottom:1px solid var(--border); }
-code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size:.9em; background:var(--bg); padding:0 .25rem; border-radius:3px; }
-.two-col { display:grid; grid-template-columns: minmax(0,3fr) minmax(0,2fr); gap:1.5rem; }
-@media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
-.visually-hidden { position:absolute; left:-10000px; width:1px; height:1px; overflow:hidden; }
-details.sql-input { margin-top:0; }
-details.sql-input > summary { font-size:1rem; margin-bottom:.3rem; }
-details.sql-input:not([open]) > summary { color:var(--accent); }
+@import "tailwindcss";
 
-/* --- additions for the React app --- */
-details.sql-input { margin-top:0; }
-details.sql-input > summary { font-size:1rem; margin-bottom:.3rem; }
-details.sql-input:not([open]) > summary { color:var(--accent); }
-.form-actions { display:flex; gap:.5rem; align-items:center; }
-button:disabled, a.button[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
-.top .user { color:var(--muted); font-size:.9rem; }
-.inline-form { display:inline; }
-.pager { display:flex; gap:.5rem; align-items:center; margin:.5rem 0; }
-.card.narrow { max-width:420px; }
-.top .user button { margin:0 0 0 .5rem; padding:.2rem .6rem; }
-table.history { width:100%; }
-table.history td { vertical-align:top; }
-.actions-cell a { display:block; white-space:nowrap; }
-.filters { display:flex; flex-wrap:wrap; gap:.8rem; align-items:end; }
-.filters label { font-weight:normal; margin:0; }
-.filters input, .filters select { width:auto; }
-.kv { display:inline-block; margin-right:.6rem; }
-tr.outcome-denied td, tr.outcome-error td { background:var(--red); }
+/*
+ * Design tokens. Same visual language as the team's other internal tools: warm neutral
+ * background, white surfaces, one blue accent, IBM Plex Sans / Mono.
+ * Exposed to Tailwind via @theme: bg-surface, text-ink, border-border, text-accent, ...
+ */
+@theme {
+  /* surfaces & structure */
+  --color-bg: #f6f6f3;
+  --color-surface: #ffffff;
+  --color-surface-muted: #fafaf8;
+  --color-surface-sunken: #f1f1ed;
+  --color-border: #e3e3de;
+  --color-border-soft: #efefea;
+  --color-border-input: #d4d4ce;
+
+  /* text */
+  --color-ink: #16181d;
+  --color-ink-soft: #2c2f36;
+  --color-muted: #5b606b;
+  --color-faint: #8a8f99;
+
+  /* accent */
+  --color-accent: #2f5bea;
+  --color-accent-strong: #1e40af;
+  --color-accent-soft: #eef2fe;
+  --color-accent-ring: rgb(47 91 234 / 0.3);
+
+  /* semantic tones: bg / text / solid */
+  --color-ok-bg: #e2f0e7;
+  --color-ok-text: #2b5a40;
+  --color-ok: #3f7d5a;
+  --color-warn-bg: #fdf0da;
+  --color-warn-text: #8a3b0a;
+  --color-warn: #e8930c;
+  --color-danger-bg: #fbe6e4;
+  --color-danger-text: #951b13;
+  --color-danger: #b42318;
+  --color-neutral-bg: #eeeff2;
+  --color-neutral-text: #3f4450;
+
+  /* placeholder categories (SQL editor highlighting, legend chips) */
+  --color-ph-object: #2f5bea;
+  --color-ph-object-bg: #e7edfd;
+  --color-ph-column: #7c3aed;
+  --color-ph-column-bg: #f1eafd;
+  --color-ph-alias: #57606e;
+  --color-ph-alias-bg: #eeeff2;
+  --color-ph-container: #0f766e;
+  --color-ph-container-bg: #e0f2ef;
+  --color-ph-routine: #b45309;
+  --color-ph-routine-bg: #fdf0da;
+  --color-ph-variable: #be185d;
+  --color-ph-variable-bg: #fce7f1;
+  --color-ph-string: #3f7d5a;
+  --color-ph-string-bg: #e2f0e7;
+  --color-ph-number: #c2410c;
+  --color-ph-number-bg: #fdeadb;
+
+  /* fonts (self-hosted from npm by @fontsource, imported in app/layout.tsx) */
+  --font-sans: "IBM Plex Sans Variable", "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  --shadow-card: 0 1px 2px rgb(22 24 29 / 0.04), 0 1px 1px rgb(22 24 29 / 0.02);
+  --shadow-pop: 0 8px 24px rgb(22 24 29 / 0.12), 0 2px 6px rgb(22 24 29 / 0.06);
+
+  --animate-fade-in: fade-in 160ms ease-out;
+  --animate-slide-up: slide-up 200ms ease-out;
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes slide-up {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  ::selection {
+    background: var(--color-accent-soft);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Numbers, codes and dates use the mono face. */
+.font-numeric {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Visually hidden but available to screen readers (and to the legacy copy fallback). */
+.visually-hidden {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+/* Placeholder highlighting inside the SQL editor (see components/sql/placeholders.ts). */
+.ph {
+  border-radius: 3px;
+  padding: 0 1px;
+  cursor: help;
+}
+.ph-object { color: var(--color-ph-object); background: var(--color-ph-object-bg); }
+.ph-column { color: var(--color-ph-column); background: var(--color-ph-column-bg); }
+.ph-alias { color: var(--color-ph-alias); background: var(--color-ph-alias-bg); }
+.ph-container { color: var(--color-ph-container); background: var(--color-ph-container-bg); }
+.ph-routine { color: var(--color-ph-routine); background: var(--color-ph-routine-bg); }
+.ph-variable { color: var(--color-ph-variable); background: var(--color-ph-variable-bg); }
+.ph-string { color: var(--color-ph-string); background: var(--color-ph-string-bg); }
+.ph-number { color: var(--color-ph-number); background: var(--color-ph-number-bg); }
+.cm-near-miss {
+  text-decoration: underline wavy var(--color-danger);
+  text-underline-offset: 3px;
+  background: var(--color-danger-bg);
+}
+
+/* Respect reduced-motion preferences. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* Solid category dots (legends, filters). */
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 9999px; }
+.dot-object { background: var(--color-ph-object); }
+.dot-column { background: var(--color-ph-column); }
+.dot-alias { background: var(--color-ph-alias); }
+.dot-container { background: var(--color-ph-container); }
+.dot-routine { background: var(--color-ph-routine); }
+.dot-variable { background: var(--color-ph-variable); }
+.dot-string { background: var(--color-ph-string); }
+.dot-number { background: var(--color-ph-number); }

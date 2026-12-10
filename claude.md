@@ -24,7 +24,7 @@ The tool **never calls any AI or external service**. The user copies the anonymi
 
 - **Backend:** Python 3.12 (3.11+ supported), **FastAPI** served by **uvicorn with one worker** (an in-memory cache needs a single process; endpoints that call `sqlanon` or the database are plain `def`, not `async def`). Pydantic models define every request and response.
 - **Database:** **PostgreSQL 16** through SQLAlchemy 2 (synchronous) with **Alembic** migrations. Unit tests run on SQLite in memory; tests marked `pg` need PostgreSQL.
-- **Frontend:** **Next.js** (App Router) + **React** + **TypeScript**, Node 22 LTS. CSS Modules, no UI kit, no state or data-fetching library. TypeScript API types are generated from the API's OpenAPI schema.
+- **Frontend:** **Next.js** (App Router) + **React** + **TypeScript**, Node 24 LTS. **Tailwind CSS v4** (build time) with the design tokens in `app/globals.css` (same visual language as the team's other internal tools: IBM Plex Sans/Mono self-hosted via `@fontsource`, warm neutral surfaces, one blue accent). **lucide-react** icons. **CodeMirror 6** for every SQL box (T-SQL highlighting, placeholders coloured by category, hover shows the real name, near-miss underlines). Shared UI primitives live in `components/ui/`; no UI kit, no state or data-fetching library. TypeScript API types are generated from the API's OpenAPI schema.
 - **Containers:** Docker Compose with four services: `gateway` (nginx, the only published one), `web` (Next.js), `api`, `db`. The gateway routes `/api/*` to `api` and everything else to `web` (same origin, no CORS), and sets `X-Forwarded-For` to the real client address for the audit log. All four sit on an internal network without internet access.
 - **Tests:** pytest (backend), Vitest + React Testing Library (frontend components), Playwright (end-to-end).
 - Optional: **sqlglot** (`dialect="tsql"`), used only as a sanity check (see §6.6). The core must work without it.
@@ -267,7 +267,7 @@ The instruction block is defined once in `prompt.py`; the API returns the full t
 
 - Compose publishes only `gateway`, on `127.0.0.1` by default; TLS is terminated by an internal reverse proxy.
 - The API enforces login, roles, CSRF (`X-CSRF-Token` header) and the leak block. The frontend redirect to `/login` is cosmetic, never a security boundary.
-- React renders untrusted text as text: never `dangerouslySetInnerHTML`. Strict CSP with a per-request nonce; no inline scripts outside it.
+- React renders untrusted text as text: never `dangerouslySetInnerHTML` (CodeMirror tooltips build DOM with `textContent`). Strict CSP with a per-request nonce; no inline scripts outside it. No `style={...}` props on server-rendered markup (inline style attributes violate the CSP): use Tailwind classes. CodeMirror receives the nonce for the `<style>` elements it injects.
 - SQL, mappings and results live in React component state only: never in `localStorage`, `sessionStorage`, IndexedDB, cookies, URLs or `console.*`. All API calls use `cache: "no-store"`.
 - Enforce `MAX_CONTENT_LENGTH` in the API (header and streamed bytes).
 - Never log request bodies or query strings. Validation errors never echo the submitted value. The interactive API docs are off outside development (they load CDN assets).
