@@ -2,7 +2,7 @@
 
 ## 1. What we are building
 
-A small internal web tool, written in Python, that lets engineers send T-SQL scripts to an external AI for optimization **without exposing any real object names or data values**.
+An internal web tool (Python API + Next.js frontend, run with Docker) that lets engineers send T-SQL scripts to an external AI for optimization **without exposing any real object names or data values**.
 
 The tool has two steps:
 
@@ -15,20 +15,23 @@ The tool **never calls any AI or external service**. The user copies the anonymi
 
 1. **Fail closed.** If the tool is unsure whether a token is sensitive, it anonymizes the token. A leaked name is a security incident. An over-anonymized keyword is only an inconvenience.
 2. **Lossless round-trip.** `deanonymize(anonymize(sql)) == strip_comments(sql)` must hold byte for byte, whitespace included.
-3. **Core logic is independent of the UI.** All logic lives in a pure-Python package (`sqlanon/`) with no Flask imports. Flask is a thin layer on top. We plan to replace the front end later, so the core must be easy to reuse.
-4. **Nothing sensitive leaves the server or ends up in logs.** Never log SQL content, mappings or literals.
+3. **Core logic is independent of the UI.** All anonymization logic lives in a pure-Python package (`backend/sqlanon/`) with no web-framework imports. The FastAPI app is a thin layer on top, and the Next.js frontend only displays: it never anonymizes, restores, validates mappings or decides whether a leak blocks output.
+4. **Nothing sensitive leaves the server or ends up in logs.** Never log SQL content, mappings or literals (API logs, Next.js logs, browser console). Sensitive data stored at rest is encrypted with a key that is not in the database (§7).
 
 ---
 
 ## 2. Tech stack and constraints
 
-- Python 3.11+
-- **Flask** with server-rendered Jinja2 templates and plain HTML/CSS. Use a few lines of vanilla JS only for "copy to clipboard". No front-end build step and no JS framework.
-- **waitress** as the production WSGI server (pure Python, works on Windows and Linux). Run it as a **single process**, multi-threaded, because the session store lives in memory.
-- **pytest** for tests.
+- **Backend:** Python 3.12 (3.11+ supported), **FastAPI** served by **uvicorn with one worker** (an in-memory cache needs a single process; endpoints that call `sqlanon` or the database are plain `def`, not `async def`). Pydantic models define every request and response.
+- **Database:** **PostgreSQL 16** through SQLAlchemy 2 (synchronous) with **Alembic** migrations. Unit tests run on SQLite in memory; tests marked `pg` need PostgreSQL.
+- **Frontend:** **Next.js** (App Router) + **React** + **TypeScript**, Node 22 LTS. CSS Modules, no UI kit, no state or data-fetching library. TypeScript API types are generated from the API's OpenAPI schema.
+- **Containers:** Docker Compose with three services: `web` (Next.js, the only published one), `api`, `db`. The browser talks only to `web`, which forwards `/api/*` to `api` (same origin, no CORS).
+- **Tests:** pytest (backend), Vitest + React Testing Library (frontend components), Playwright (end-to-end).
 - Optional: **sqlglot** (`dialect="tsql"`), used only as a sanity check (see §6.6). The core must work without it.
-- Pin all dependencies in `requirements.txt`. Keep dependencies minimal. This runs in a restricted corporate environment.
+- Pin all dependencies (`backend/requirements.txt`, `frontend/package-lock.json`). Keep dependencies minimal. This runs in a restricted corporate environment: no outbound network at run time; building the frontend image needs an npm registry or mirror.
 - Only dialect in scope: **Microsoft SQL Server / T-SQL**.
+
+The detailed design (API contract, schema, phases) is in `docs/PLAN_docker_auth_postgres.md`.
 
 ---
 
@@ -36,38 +39,26 @@ The tool **never calls any AI or external service**. The user copies the anonymi
 
 ```
 sql-anonymizer/
-├── CLAUDE.md
-├── README.md                # how to install, run, deploy
-├── requirements.txt
-├── config.py                # settings (see §8)
-├── app.py                   # Flask app factory + routes (thin)
-├── session_store.py         # in-memory, TTL-based job store (server side)
-├── sqlanon/                 # core library: NO Flask imports
-│   ├── __init__.py          # public API: strip_comments, anonymize, deanonymize
-│   ├── lexer.py             # T-SQL tokenizer (lossless)
-│   ├── comments.py          # comment removal built on the lexer
-│   ├── keywords.py          # T-SQL keywords, data types, built-ins, hints, system objects
-│   ├── classify.py          # context-based classification of identifier tokens
-│   ├── anonymize.py
-│   ├── deanonymize.py
-│   ├── mapping.py           # Mapping dataclasses + JSON (de)serialization + versioning
-│   ├── leakcheck.py         # post-anonymization leak scan
-│   └── prompt.py            # "copy with AI instructions" text
-├── templates/
-│   ├── base.html
-│   ├── anonymize.html
-│   └── deanonymize.html
-├── static/
-│   └── style.css
-└── tests/
-    ├── fixtures/            # *.sql inputs (see §10)
-    ├── test_lexer.py
-    ├── test_comments.py
-    ├── test_anonymize.py
-    ├── test_deanonymize.py
-    ├── test_roundtrip.py
-    ├── test_leakcheck.py
-    └── test_app.py
+├── claude.md, README.md, docs/
+├── docker-compose.yml, .env.example
+├── samples/                      # test scripts for manual checks
+├── backend/
+│   ├── Dockerfile, docker/entrypoint.sh, requirements.txt
+│   ├── app/                      # FastAPI: main.py, routers/, schemas.py, deps.py, auth.py,
+│   │                             # middleware.py, db.py, repositories.py, crypto.py,
+│   │                             # restore_cache.py, config.py, cli.py
+│   ├── alembic.ini, migrations/
+│   ├── sqlanon/                  # core library: NO web-framework imports
+│   │   ├── __init__.py           # public API: strip_comments, anonymize, deanonymize
+│   │   ├── lexer.py, comments.py, keywords.py, classify.py
+│   │   ├── anonymize.py, deanonymize.py, mapping.py, leakcheck.py
+│   │   ├── encoding.py, sqlcmd.py, sanity.py, prompt.py, __main__.py (CLI)
+│   └── tests/                    # fixtures/*.sql + test_*.py
+└── frontend/
+    ├── Dockerfile, package.json, next.config.ts, middleware.ts
+    ├── app/                      # pages: anonymize, deanonymize, login, account, history, admin
+    ├── components/, lib/api.ts, lib/api-types.ts (generated)
+    └── tests/                    # Vitest; e2e/ for Playwright
 ```
 
 ---
@@ -203,7 +194,7 @@ The AI will restructure the script, so expect new aliases, new CTEs, new temp ta
 
 ---
 
-## 7. Mapping persistence: JSON download plus server-side session
+## 7. Mapping persistence: JSON download plus encrypted server-side storage
 
 ### JSON file (the portable, durable copy)
 
@@ -227,59 +218,59 @@ The AI will restructure the script, so expect new aliases, new CTEs, new temp ta
 - On upload, validate the format, version and schema strictly, and reject invalid files with a clear message.
 - The file contains the real names, so the UI must label it **"Confidential: keep internal, never send to the AI"**.
 
-### Session (for convenience in the same browser)
+### Server-side storage (PostgreSQL)
 
-- `session_store.py`: an in-memory dict `job_id -> Job(mapping, anonymized_sql, created_at)` protected by a `threading.Lock`, with a TTL (default 8 h) and a per-session job cap (default 20). Purge expired jobs on every access.
-- The Flask session cookie stores **only the list of job IDs**, never mappings or SQL. Flask cookies are signed but not encrypted.
-- `SECRET_KEY` comes from an environment variable. Refuse to start in production mode if it is missing.
-- A restart clears all sessions. The UI must say so and encourage downloading the JSON.
-
----
-
-## 8. Configuration (`config.py`, overridable by environment variables)
-
-`SECRET_KEY`, `HOST` (default `127.0.0.1`), `PORT` (default `8080`), `MAX_CONTENT_LENGTH` (default 10 MB), `SESSION_TTL_HOURS`, `MAX_JOBS_PER_SESSION`, `ALLOWLIST` (comma-separated), `ANONYMIZE_NUMBERS` (bool), `ANONYMIZE_ALIASES` (default true), `ENABLE_SQLGLOT_CHECK` (default true if installed).
+- Every anonymization and restore is a row in `jobs`, owned by the user who ran it; users only ever see their own jobs.
+- The mapping and the anonymized SQL are stored **encrypted** (Fernet/MultiFernet, key `DATA_ENCRYPTION_KEY`, not in the database), and only if `STORE_MAPPINGS=true`. The job label (first line of the script) is encrypted too.
+- The **original SQL is never stored**. The **restored SQL is never stored in the database**: it is kept in the API's memory for one hour so the download button works.
+- Encrypted blobs are deleted after `JOB_RETENTION_DAYS`; metadata rows and audit events stay.
+- `audit_events` records who did what and when. Its `details` hold counts, flags and IDs only, never SQL, identifiers, literals or mapping entries.
+- The session cookie (signed with `SECRET_KEY`) holds only the user ID and the CSRF token. Refuse to start in production mode if a required secret is missing.
 
 ---
 
-## 9. UI (Flask + simple HTML)
+## 8. Configuration (`backend/app/config.py`, overridable by environment variables)
 
-Keep it plain, clean and fast. Two pages, with a top nav to switch between them.
+`SECRET_KEY`, `SQLANON_ENV` (`production`/`development`), `DATABASE_URL`, `DATA_ENCRYPTION_KEY` (comma-separated for rotation), `STORE_MAPPINGS` (default true), `JOB_RETENTION_DAYS` (default 30), `MAX_CONTENT_LENGTH` (default 10 MB), `SESSION_TTL_HOURS`, `LOGIN_MAX_FAILURES` (default 5), `LOGIN_LOCK_MINUTES` (default 15), `SESSION_COOKIE_SECURE` (default true in production), `TRUST_PROXY`, `ALLOWLIST` (comma-separated), `ANONYMIZE_NUMBERS` (bool), `ANONYMIZE_ALIASES` (default true), `ENABLE_SQLGLOT_CHECK` (default true if installed). Frontend: `API_INTERNAL_URL`. Documented in `.env.example` and the README.
+
+---
+
+## 9. UI (Next.js)
+
+Every page requires a login (local accounts; an admin creates users with `python -m app.cli create-user`). Top bar: username, **1. Anonymize**, **2. De-anonymize**, History, Admin (admins only), Log out.
 
 ### `/` Anonymize
 
-- Input: a large textarea **or** a file upload (`.sql`, `.txt`). Show the detected encoding.
-- Options (collapsed by default): anonymize numbers, anonymize aliases, extra allowlist entries, "extend an existing mapping" (JSON upload, or pick a session job).
+- Input: a large collapsible textarea **or** a file upload (`.sql`, `.txt`), previewed in the box on selection; the server-decoded text and the detected encoding are shown after submit. The input collapses (showing its line count) once a result is displayed.
+- Options (collapsed by default): anonymize numbers, anonymize aliases, extra allowlist entries, "extend an existing mapping" (JSON upload, or pick one of the user's jobs).
 - Result:
-  - Leak check status (green or red). Red blocks the copy and download buttons.
+  - Leak check status (green or red). Red: the API returns no anonymized SQL, and the UI shows the findings instead of the SQL box and buttons.
   - Anonymized SQL in a read-only monospace box, with **Copy**, **Copy with AI instructions** and **Download .sql** buttons.
-  - **Download mapping (.json)** button, with the confidentiality label.
-  - Stats: number of placeholders per category, and the size before and after comment removal.
-  - Collapsible "Kept words (please review)" list.
-  - Collapsible mapping table (placeholder, original, kinds, occurrences).
+  - **Download mapping (.json)** button, with the label **"Confidential: keep internal, never send to the AI"**.
+  - Stats, collapsible "Kept words (please review)" list, collapsible mapping table.
 
 ### `/deanonymize`
 
-- Input: the AI's SQL (paste or upload).
-- Mapping source: a dropdown of this session's jobs (labelled with time and the first line of the SQL) **or** a JSON upload.
-- Result: the restored SQL, with **Copy** and **Download .sql** buttons. The report from §6.7 sits next to it, with near-miss warnings at the top.
+- Input: the AI's SQL (paste or upload). Mapping source: a dropdown of the user's jobs **or** a JSON upload.
+- Result: the restored SQL with **Copy** and **Download .sql**, and the §6.7 report with near-miss warnings at the top.
 
-### "Copy with AI instructions" (`prompt.py`)
+### `/history`, `/admin/audit`
 
-This puts a short instruction block in front of the anonymized SQL, for example:
+- History: the user's own jobs. Admin audit: events with filters; metadata only, never decrypted content.
 
-> You are optimizing a Microsoft SQL Server (T-SQL) script. All identifiers and string values were replaced by placeholders (e.g. `tbl_0001`, `col_0003`, `'str_0002'`). Keep every placeholder **exactly** as written: do not rename, reformat, translate or invent placeholder names. You may add new aliases, CTEs or temp tables. Return only the full optimized script in one SQL code block, followed by a short list of the changes you made.
+### "Copy with AI instructions" (`backend/sqlanon/prompt.py`)
 
-Keep the template in one editable place.
+The instruction block is defined once in `prompt.py`; the API returns the full text to copy.
 
 ### Security for the web layer
 
-- Bind to `127.0.0.1` by default. Deploying on an internal host is an explicit config change.
-- Use Jinja autoescaping (SQL is untrusted text) and never `|safe` on user content.
-- Add CSRF protection on POST forms. Use a simple per-session token so no extra dependency is needed.
-- Set `MAX_CONTENT_LENGTH`.
-- Never log request bodies. Configure Flask/waitress logging to show method, path, status and timing only.
-- Don't load assets from a CDN. Everything is served locally.
+- Compose publishes only `web`, on `127.0.0.1` by default; TLS is terminated by an internal reverse proxy.
+- The API enforces login, roles, CSRF (`X-CSRF-Token` header) and the leak block. The frontend redirect to `/login` is cosmetic, never a security boundary.
+- React renders untrusted text as text: never `dangerouslySetInnerHTML`. Strict CSP with a per-request nonce; no inline scripts outside it.
+- SQL, mappings and results live in React component state only: never in `localStorage`, `sessionStorage`, IndexedDB, cookies, URLs or `console.*`. All API calls use `cache: "no-store"`.
+- Enforce `MAX_CONTENT_LENGTH` in the API (header and streamed bytes).
+- Never log request bodies or query strings. Validation errors never echo the submitted value. The interactive API docs are off outside development (they load CDN assets).
+- No CDN, no analytics, no remote fonts or images, `NEXT_TELEMETRY_DISABLED=1`.
 
 ---
 
@@ -325,23 +316,24 @@ Hand-write "AI outputs" for several fixtures:
 
 Assert both the restored SQL and the report contents.
 
-### App tests
+### API and frontend tests
 
-Use the Flask test client for:
+Backend, with FastAPI's `TestClient`:
 
-- the anonymize and de-anonymize happy path
-- JSON mapping download and re-upload
-- session job listing
-- leak-blocked output
-- oversized upload rejected
-- CSRF rejected
+- the anonymize and de-anonymize happy path, JSON mapping download and re-upload, job listing
+- leak-blocked output, oversized upload rejected, CSRF rejected, validation errors that do not echo input
+- login, lockout, roles, and that every route requires a login
+- user A cannot see user B's jobs; encrypted columns hold no plain names; nothing sensitive in audit details or logs
+
+Frontend: component tests (Vitest) and end-to-end flows (Playwright) as listed in the plan.
 
 ---
 
 ## 11. Milestones (build in this order and keep tests green at each step)
 
 1. **Core:** lexer, then comment removal, then anonymize/deanonymize, then the leak check and the full test suite. CLI entry point for quick manual use: `python -m sqlanon anonymize in.sql --out anon.sql --mapping map.json` and `python -m sqlanon deanonymize ai.sql --mapping map.json --out restored.sql`.
-2. **Flask UI:** both pages, the session store, JSON download/upload, copy buttons, AI instructions, and the README with run and deploy steps (`waitress-serve --host 127.0.0.1 --port 8080 --call app:create_app`).
+2. **Flask UI** (done, tagged `prototype-v1`): both pages, in-memory session store, JSON download/upload, copy buttons, AI instructions.
+2b. **Platform** (in progress, see `docs/PLAN_docker_auth_postgres.md`): FastAPI JSON API, Next.js frontend, Docker Compose, login, PostgreSQL job storage and audit log.
 3. **Batch mode:** upload several `.sql` files (or a `.zip`), anonymize them all with **one shared mapping**, download a zip of anonymized files plus the mapping, and later de-anonymize a zip of AI outputs.
 
 ---
@@ -350,15 +342,16 @@ Use the Flask test client for:
 
 - Any call to an AI API or any outbound network request.
 - Support for dialects other than T-SQL.
-- Authentication or user management. The tool runs on a trusted internal host.
-- Persistent database storage of mappings.
+- SSO/LDAP, self-registration, password reset by email (local accounts only).
+- Admin access to other users' mappings or SQL.
+- Multi-process scaling of the API.
 - Sending anonymized schema metadata (data types, indexes, row counts) to the AI. This is a possible future feature that would improve optimization quality.
 
 ---
 
 ## 13. Coding conventions
 
-- Type hints everywhere. Use `dataclasses` for results and mapping entries.
+- Type hints everywhere. Use `dataclasses` for results and mapping entries in `sqlanon/`, Pydantic models for API bodies. TypeScript in strict mode on the frontend.
 - Format with `ruff` and `black`, and keep functions small and pure in `sqlanon/`.
 - Error messages must be actionable and include line and column when they relate to the SQL. They must **never echo sensitive content** into logs. Showing it in the user's own browser response is fine.
 - Ask before adding any new dependency.
