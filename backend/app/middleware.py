@@ -37,6 +37,22 @@ def _too_large_body(max_bytes: int) -> bytes:
     ).encode()
 
 
+# When rejecting an oversized upload, read and discard the rest of the body first (up to this
+# many times the limit): a proxy or browser still sending would otherwise see the connection
+# close mid-upload and report a network error (or, behind Next.js, a 500) instead of our 413.
+_DRAIN_FACTOR = 8
+
+
+async def _drain(receive: Receive, budget: int) -> None:
+    while budget > 0:
+        message = await receive()
+        if message["type"] != "http.request":
+            return
+        budget -= len(message.get("body", b""))
+        if not message.get("more_body", False):
+            return
+
+
 def _declared_length(scope: Scope) -> int | None:
     for name, value in scope.get("headers", []):
         if name.lower() == b"content-length":
@@ -81,6 +97,8 @@ class AccessLogAndHeadersMiddleware:
         try:
             declared = _declared_length(scope)
             if declared is not None and declared > self.max_body_bytes:
+                if declared <= self.max_body_bytes * _DRAIN_FACTOR:
+                    await _drain(receive, declared)
                 await send_wrapper(
                     {
                         "type": "http.response.start",
@@ -121,6 +139,8 @@ class AccessLogAndHeadersMiddleware:
             if message["type"] == "http.request":
                 seen += len(message.get("body", b""))
                 if seen > limit:
+                    if message.get("more_body", False):
+                        await _drain(receive, limit * (_DRAIN_FACTOR - 1))
                     raise HTTPException(status_code=413)
             return message
 

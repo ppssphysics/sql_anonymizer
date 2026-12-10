@@ -1,6 +1,6 @@
 """In-memory, TTL-based job store (server side). Single process only.
 
-The Flask session cookie holds only job IDs; mappings and SQL stay here.
+The session cookie holds only job IDs; mappings and SQL stay here.
 A restart clears everything.
 """
 

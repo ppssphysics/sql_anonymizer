@@ -1,0 +1,60 @@
+import type { AnonymizeResponse, DeanonymizeResponse } from "@/lib/api";
+
+export function anonymizeResponse(overrides: Partial<AnonymizeResponse> = {}): AnonymizeResponse {
+  return {
+    job_id: "11111111-2222-3333-4444-555555555555",
+    encoding: "pasted text",
+    source_text: "SELECT c.CustomerName FROM dbo.Customers c",
+    leak_report: { ok: true, findings: [] },
+    anonymized_sql: "SELECT a_0001.col_0001 FROM dbo.obj_0001 a_0001",
+    prompt_text: "You are optimizing...\n\n```sql\nSELECT a_0001.col_0001 FROM dbo.obj_0001 a_0001\n```\n",
+    warnings: [],
+    stats: {
+      placeholders_by_prefix: { a: 1, col: 1, obj: 1 },
+      original_chars: 42,
+      stripped_chars: 42,
+      anonymized_chars: 48,
+      lossy_case_variants: 0,
+    },
+    kept_words: [{ word: "SELECT", reason: "keyword", count: 1 }],
+    mapping_entries: [
+      { placeholder: "obj_0001", original: "Customers", original_token: "Customers", kinds: ["object"], occurrences: 1 },
+    ],
+    mapping_filename: "mapping_11111111_20261210-1200.json",
+    ...overrides,
+  };
+}
+
+export function deanonymizeResponse(overrides: Partial<DeanonymizeResponse> = {}): DeanonymizeResponse {
+  return {
+    job_id: "99999999-2222-3333-4444-555555555555",
+    encoding: "pasted text",
+    source_text: "SELECT col_0001 FROM obj_0001",
+    restored_sql: "SELECT CustomerName FROM Customers",
+    report: {
+      near_misses: [],
+      warnings: [],
+      unknown_identifiers: [],
+      unused_placeholders: [],
+      ai_comments: [],
+      restored_count: 2,
+    },
+    ...overrides,
+  };
+}
+
+/** Minimal fetch mock keyed by "METHOD path" (query string ignored). */
+export function mockFetch(routes: Record<string, (init?: RequestInit) => { status?: number; body: unknown }>) {
+  const calls: { key: string; init?: RequestInit }[] = [];
+  const fn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input.toString();
+    const key = `${init?.method ?? "GET"} ${url.split("?")[0]}`;
+    calls.push({ key, init });
+    const handler = routes[key];
+    if (!handler) return new Response(JSON.stringify({ error: { code: "not_found", message: "Not found." } }), { status: 404 });
+    const { status = 200, body } = handler(init);
+    return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  });
+  vi.stubGlobal("fetch", fn);
+  return calls;
+}
