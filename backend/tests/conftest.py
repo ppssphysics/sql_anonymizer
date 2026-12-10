@@ -23,21 +23,81 @@ def fixture_sql(request) -> str:
     return decode_sql_bytes(request.param.read_bytes()).text
 
 
+_PG_SCHEMAS: list[str] = []
+
+
+def _fresh_pg_schema() -> str:
+    """A new schema on TEST_DATABASE_URL, built by the real Alembic migrations."""
+    import os
+    import uuid as _uuid
+
+    from alembic import command
+    from alembic.config import Config as AlembicConfig
+    from sqlalchemy import create_engine, text
+
+    base = os.environ["TEST_DATABASE_URL"]
+    schema = f"t_{_uuid.uuid4().hex[:12]}"
+    admin = create_engine(base)
+    with admin.begin() as conn:
+        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+    admin.dispose()
+    _PG_SCHEMAS.append(schema)
+    url = f"{base}{'&' if '?' in base else '?'}options=-csearch_path%3D{schema}"
+    backend = ROOT
+    old_cwd, old_url = os.getcwd(), os.environ.get("DATABASE_URL")
+    os.environ["DATABASE_URL"] = url
+    os.environ["ALEMBIC_SKIP_LOGGING"] = "1"
+    try:
+        os.chdir(backend)
+        command.upgrade(AlembicConfig(str(backend / "alembic.ini")), "head")
+    finally:
+        os.chdir(old_cwd)
+        if old_url is None:
+            os.environ.pop("DATABASE_URL", None)
+        else:
+            os.environ["DATABASE_URL"] = old_url
+    return url
+
+
+def pytest_sessionfinish(session, exitstatus):
+    import os
+
+    if not _PG_SCHEMAS:
+        return
+    from sqlalchemy import create_engine, text
+
+    admin = create_engine(os.environ["TEST_DATABASE_URL"])
+    with admin.begin() as conn:
+        for schema in _PG_SCHEMAS:
+            conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+    admin.dispose()
+
+
 def make_test_app(**cfg):
-    """An app on a fresh in-memory SQLite database (schema created directly: tests only)."""
+    """An app on a fresh database: in-memory SQLite (schema created directly: tests only), or,
+    with TEST_ALL_ON_PG=1 and TEST_DATABASE_URL set, a fresh PostgreSQL schema built by the
+    real migrations."""
+    import os
+
     from cryptography.fernet import Fernet
 
     from app.config import Config
     from app.db import Base, make_engine
     from app.main import create_app
 
-    cfg.setdefault("SECRET_KEY", "test-key")
-    cfg.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
+    cfg.setdefault("SECRET_KEY", "test-key-" + "x" * 32)
+    if "DATABASE_URL" not in cfg and os.environ.get("TEST_ALL_ON_PG") and os.environ.get("TEST_DATABASE_URL"):
+        cfg["DATABASE_URL"] = _fresh_pg_schema()
+        migrated = True
+    else:
+        cfg.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
+        migrated = False
     cfg.setdefault("DATA_ENCRYPTION_KEY", Fernet.generate_key().decode())
     config = Config(**cfg)
     config.validate()
     engine = make_engine(config.DATABASE_URL)
-    Base.metadata.create_all(engine)
+    if not migrated:
+        Base.metadata.create_all(engine)
     return create_app(config, engine=engine)
 
 

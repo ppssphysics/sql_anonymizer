@@ -54,6 +54,20 @@ The owner should confirm these before work starts. Each one is isolated enough t
 (public or an internal mirror). Run time needs no internet. Set `NEXT_TELEMETRY_DISABLED=1`,
 do not use `next/font/google` or remote images.
 
+### Implementation notes (decisions taken while building)
+
+- **D9: the nginx fallback was taken** (`gateway/`). Next.js's `/api` rewrite does forward large
+  uploads correctly once `proxyClientMaxBodySize` is raised, but it never sends
+  `X-Forwarded-For`, so the API could not learn client addresses for the audit log. The gateway
+  also streams uploads and lets the web container run without any route to the API.
+- **D10: Node 24 LTS** instead of 22 (22 reaches end of life in April 2027).
+- FastAPI's built-in body limit answers 413 outside the app's middleware (plain text, no
+  security headers), so the upload limit is enforced in `app/middleware.py` instead; oversized
+  bodies are drained before answering so proxies and browsers receive the error.
+- Login answers 401 with one message for every failure, including lockouts (no 429), so the
+  status code does not reveal which accounts exist or are locked.
+- Logout is reachable without a session (idempotent; it can only clear the caller's session).
+
 ## 4. Target design
 
 ### 4.1 Layout after the work

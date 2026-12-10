@@ -11,6 +11,9 @@ from sqlanon.keywords import DEFAULT_ALLOWLIST
 from sqlanon.sanity import HAVE_SQLGLOT
 
 
+MIN_SECRET_KEY_LENGTH = 32
+
+
 class ConfigError(RuntimeError):
     """Invalid or missing configuration. Messages never contain secret values."""
 
@@ -112,6 +115,12 @@ class Config:
                     "print(secrets.token_hex(32))\") or use SQLANON_ENV=development locally."
                 )
             self.SECRET_KEY = secrets.token_hex(32)  # dev only: sessions reset on restart
+        elif not self.is_development and len(self.SECRET_KEY) < MIN_SECRET_KEY_LENGTH:
+            raise ConfigError(
+                f"SECRET_KEY is too short ({len(self.SECRET_KEY)} characters; at least "
+                f"{MIN_SECRET_KEY_LENGTH} are required in production). Generate one with: "
+                "python -c \"import secrets; print(secrets.token_hex(32))\""
+            )
         if self.LOGIN_MAX_FAILURES < 1 or self.LOGIN_LOCK_MINUTES < 1:
             raise ConfigError("LOGIN_MAX_FAILURES and LOGIN_LOCK_MINUTES must be at least 1.")
         if self.JOB_RETENTION_DAYS < 1:

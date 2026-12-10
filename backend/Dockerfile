@@ -10,7 +10,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY requirements.txt .
 # All dependencies ship binary wheels for this platform: no compiler is installed.
-RUN pip install --only-binary=:all: -r requirements.txt \
+# PIP_INDEX_URL (build argument) points pip at your internal mirror if you have one.
+ARG PIP_INDEX_URL=""
+RUN if [ -n "$PIP_INDEX_URL" ]; then export PIP_INDEX_URL; else unset PIP_INDEX_URL; fi \
+ && pip install --only-binary=:all: -r requirements.txt \
  && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 
 COPY sqlanon ./sqlanon

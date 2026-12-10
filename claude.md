@@ -25,7 +25,7 @@ The tool **never calls any AI or external service**. The user copies the anonymi
 - **Backend:** Python 3.12 (3.11+ supported), **FastAPI** served by **uvicorn with one worker** (an in-memory cache needs a single process; endpoints that call `sqlanon` or the database are plain `def`, not `async def`). Pydantic models define every request and response.
 - **Database:** **PostgreSQL 16** through SQLAlchemy 2 (synchronous) with **Alembic** migrations. Unit tests run on SQLite in memory; tests marked `pg` need PostgreSQL.
 - **Frontend:** **Next.js** (App Router) + **React** + **TypeScript**, Node 22 LTS. CSS Modules, no UI kit, no state or data-fetching library. TypeScript API types are generated from the API's OpenAPI schema.
-- **Containers:** Docker Compose with three services: `web` (Next.js, the only published one), `api`, `db`. The browser talks only to `web`, which forwards `/api/*` to `api` (same origin, no CORS).
+- **Containers:** Docker Compose with four services: `gateway` (nginx, the only published one), `web` (Next.js), `api`, `db`. The gateway routes `/api/*` to `api` and everything else to `web` (same origin, no CORS), and sets `X-Forwarded-For` to the real client address for the audit log. All four sit on an internal network without internet access.
 - **Tests:** pytest (backend), Vitest + React Testing Library (frontend components), Playwright (end-to-end).
 - Optional: **sqlglot** (`dialect="tsql"`), used only as a sanity check (see §6.6). The core must work without it.
 - Pin all dependencies (`backend/requirements.txt`, `frontend/package-lock.json`). Keep dependencies minimal. This runs in a restricted corporate environment: no outbound network at run time; building the frontend image needs an npm registry or mirror.
@@ -41,6 +41,7 @@ The detailed design (API contract, schema, phases) is in `docs/PLAN_docker_auth_
 sql-anonymizer/
 ├── claude.md, README.md, docs/
 ├── docker-compose.yml, .env.example
+├── gateway/                      # nginx reverse proxy (Dockerfile, nginx.conf)
 ├── samples/                      # test scripts for manual checks
 ├── backend/
 │   ├── Dockerfile, docker/entrypoint.sh, requirements.txt
@@ -264,7 +265,7 @@ The instruction block is defined once in `prompt.py`; the API returns the full t
 
 ### Security for the web layer
 
-- Compose publishes only `web`, on `127.0.0.1` by default; TLS is terminated by an internal reverse proxy.
+- Compose publishes only `gateway`, on `127.0.0.1` by default; TLS is terminated by an internal reverse proxy.
 - The API enforces login, roles, CSRF (`X-CSRF-Token` header) and the leak block. The frontend redirect to `/login` is cosmetic, never a security boundary.
 - React renders untrusted text as text: never `dangerouslySetInnerHTML`. Strict CSP with a per-request nonce; no inline scripts outside it.
 - SQL, mappings and results live in React component state only: never in `localStorage`, `sessionStorage`, IndexedDB, cookies, URLs or `console.*`. All API calls use `cache: "no-store"`.

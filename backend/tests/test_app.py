@@ -53,17 +53,28 @@ def test_refuses_to_start_without_secret_key_in_production():
     assert Config.from_env({"SQLANON_ENV": "development"}).SECRET_KEY  # dev: random key
 
 
+LONG_KEY = "k" * 40
+
+
+def test_refuses_a_short_secret_key_in_production():
+    with pytest.raises(ConfigError, match="SECRET_KEY is too short") as exc:
+        Config.from_env({"SECRET_KEY": "changeme", "DATABASE_URL": "postgresql+psycopg://u:p@db/x",
+                         "STORE_MAPPINGS": "false"})
+    assert "changeme" not in str(exc.value)
+    assert Config.from_env({"SECRET_KEY": "short", "SQLANON_ENV": "development"}).SECRET_KEY == "short"
+
+
 def test_refuses_to_start_without_database_or_encryption_key_in_production():
     with pytest.raises(ConfigError, match="DATABASE_URL"):
-        Config.from_env({"SECRET_KEY": "x"})
+        Config.from_env({"SECRET_KEY": LONG_KEY})
     with pytest.raises(ConfigError, match="DATA_ENCRYPTION_KEY is not set"):
-        Config.from_env({"SECRET_KEY": "x", "DATABASE_URL": "postgresql+psycopg://u:p@db/x"})
+        Config.from_env({"SECRET_KEY": LONG_KEY, "DATABASE_URL": "postgresql+psycopg://u:p@db/x"})
     with pytest.raises(ConfigError, match="key #1 is not a valid Fernet key") as exc:
-        Config.from_env({"SECRET_KEY": "x", "DATABASE_URL": "postgresql+psycopg://u:p@db/x",
+        Config.from_env({"SECRET_KEY": LONG_KEY, "DATABASE_URL": "postgresql+psycopg://u:p@db/x",
                          "DATA_ENCRYPTION_KEY": "not-a-real-key"})
     assert "not-a-real-key" not in str(exc.value)
     # metadata-only mode needs no key
-    c = Config.from_env({"SECRET_KEY": "x", "DATABASE_URL": "postgresql+psycopg://u:p@db/x",
+    c = Config.from_env({"SECRET_KEY": LONG_KEY, "DATABASE_URL": "postgresql+psycopg://u:p@db/x",
                          "STORE_MAPPINGS": "false"})
     assert c.STORE_MAPPINGS is False and c.DATA_ENCRYPTION_KEY == ""
 
@@ -74,7 +85,7 @@ def test_config_from_env():
                          "SQLANON_ENV": "development"})
     assert c.ALLOWLIST == ("dbo", "Common") and c.ANONYMIZE_NUMBERS and c.JOB_RETENTION_DAYS == 3
     assert c.cookie_secure is False
-    assert Config(SECRET_KEY="x").cookie_secure is True  # production default
+    assert Config(SECRET_KEY=LONG_KEY).cookie_secure is True  # production default
     assert c.DATABASE_URL.startswith("sqlite")  # development default
     assert Config(SECRET_KEY="x", ENV="development").cookie_secure is False
     with pytest.raises(ConfigError, match="MAX_CONTENT_LENGTH"):
@@ -222,7 +233,7 @@ def test_session_cookie_holds_only_the_user_id_and_csrf_token():
     c = make_client()
     post_anonymize(c)
     raw = c.cookies.get("sqlanon_session")
-    payload = TimestampSigner("test-key").unsign(raw)
+    payload = TimestampSigner(c.app.state.config.SECRET_KEY).unsign(raw)
     data = json.loads(base64.b64decode(payload))
     assert set(data) == {"csrf", "user_id", "seen"}  # no SQL, no mapping, no job list
     assert re.fullmatch(r"[0-9a-f-]{36}", data["user_id"])

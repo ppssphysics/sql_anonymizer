@@ -66,7 +66,7 @@ def file_db(tmp_path):
 
 
 def app_on(url: str, key: str, **cfg):
-    config = Config(SECRET_KEY="restart-proof-secret", DATABASE_URL=url, DATA_ENCRYPTION_KEY=key, **cfg)
+    config = Config(SECRET_KEY="restart-proof-secret-" + "x" * 20, DATABASE_URL=url, DATA_ENCRYPTION_KEY=key, **cfg)
     return create_app(config, engine=make_engine(url))
 
 
@@ -262,7 +262,7 @@ def test_purge_cli(file_db, monkeypatch, capsys):
 
 # ------------------------------------------------------------------ metadata-only mode
 def test_store_mappings_false_keeps_content_in_memory_only(file_db):
-    app = create_app(Config(SECRET_KEY="k", DATABASE_URL=file_db, STORE_MAPPINGS=False),
+    app = create_app(Config(SECRET_KEY="k" * 40, DATABASE_URL=file_db, STORE_MAPPINGS=False),
                      engine=make_engine(file_db))
     add_user(app, "alice")
     c = client_for(app, "alice")
@@ -275,7 +275,7 @@ def test_store_mappings_false_keeps_content_in_memory_only(file_db):
     assert restore(c, AI_ANSWER, mapping_job=job_id).json()["restored_sql"] == RESTORED
     assert c.get("/api/jobs?kind=anonymize").json()["items"][0]["label"].startswith("SELECT c.CustomerName")
     # ...but not after a restart
-    restarted = create_app(Config(SECRET_KEY="k", DATABASE_URL=file_db, STORE_MAPPINGS=False),
+    restarted = create_app(Config(SECRET_KEY="k" * 40, DATABASE_URL=file_db, STORE_MAPPINGS=False),
                            engine=make_engine(file_db))
     c2 = client_for(restarted, "alice")
     item = c2.get("/api/jobs").json()["items"]

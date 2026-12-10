@@ -1,6 +1,7 @@
-# SQL Anonymizer: web (Next.js) -> api (FastAPI) -> db (PostgreSQL).
-# Only `web` is published, on the loopback interface by default. TLS is terminated by your
+# SQL Anonymizer: gateway (nginx) -> web (Next.js) and api (FastAPI) -> db (PostgreSQL).
+# Only `gateway` is published, on the loopback interface by default. TLS is terminated by your
 # reverse proxy in front of it. Secrets come from .env (see .env.example).
+# Every container except gateway sits on an internal network without internet access.
 name: sqlanon
 
 services:
@@ -12,7 +13,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
     volumes:
       - db-data:/var/lib/postgresql/data
-    networks: [backend]
+    networks: [internal]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U sqlanon -d sqlanon"]
       interval: 5s
@@ -22,7 +23,10 @@ services:
     restart: unless-stopped
 
   api:
-    build: ./backend
+    build:
+      context: ./backend
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
     image: sqlanon-api:local
     depends_on:
       db:
@@ -41,9 +45,12 @@ services:
       ANONYMIZE_NUMBERS: ${ANONYMIZE_NUMBERS:-false}
       ANONYMIZE_ALIASES: ${ANONYMIZE_ALIASES:-true}
       ENABLE_SQLGLOT_CHECK: ${ENABLE_SQLGLOT_CHECK:-true}
+      SQLGLOT_MAX_CHARS: ${SQLGLOT_MAX_CHARS:-200000}
+      LOGIN_MAX_FAILURES: ${LOGIN_MAX_FAILURES:-5}
+      LOGIN_LOCK_MINUTES: ${LOGIN_LOCK_MINUTES:-15}
       TRUST_PROXY: "true"
     expose: ["8080"]
-    networks: [backend]
+    networks: [internal]
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -54,16 +61,31 @@ services:
     build:
       context: ./frontend
       args:
+        # Only used when /api is reached through Next.js itself (not via the gateway).
         API_INTERNAL_URL: http://api:8080
+        NPM_REGISTRY: ${NPM_REGISTRY:-}
     image: sqlanon-web:local
+    expose: ["3000"]
+    networks: [internal]
+    read_only: true
+    tmpfs: [/tmp, "/app/.next/cache:uid=1000,gid=1000"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  gateway:
+    build: ./gateway
+    image: sqlanon-gateway:local
     depends_on:
       api:
         condition: service_healthy
+      web:
+        condition: service_healthy
     ports:
-      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3000}:3000"
-    networks: [frontend, backend]
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3000}:8080"
+    networks: [edge, internal]
     read_only: true
-    tmpfs: [/tmp, "/app/.next/cache:uid=1000,gid=1000"]
+    tmpfs: ["/tmp:uid=101,gid=101"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
@@ -72,8 +94,8 @@ volumes:
   db-data:
 
 networks:
-  # No internet access: api and db can only talk to each other and to web.
-  backend:
+  # No internet access: gateway, web, api and db only talk to each other.
+  internal:
     internal: true
-  # Needed to publish web's port to the host.
-  frontend: {}
+  # Lets the host reach the gateway's published port.
+  edge: {}
