@@ -9,9 +9,13 @@ from __future__ import annotations
 import logging
 
 from fastapi import Depends, FastAPI
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import sessionmaker
 from starlette.middleware.sessions import SessionMiddleware
 
 from .config import Config
+from .crypto import Cipher
+from .db import make_engine
 from .deps import csrf_protect
 from .errors import install_error_handlers
 from .middleware import AccessLogAndHeadersMiddleware
@@ -30,7 +34,9 @@ def configure_logging() -> None:
     logging.getLogger("uvicorn.access").disabled = True
 
 
-def create_app(config: Config | None = None) -> FastAPI:
+def create_app(config: Config | None = None, engine: Engine | None = None) -> FastAPI:
+    """Build the app. ``engine`` lets tests inject a prepared database; normally it is created
+    from DATABASE_URL (the schema is managed by Alembic, see migrations/)."""
     cfg = config if config is not None else Config.from_env()
     cfg.validate()
     configure_logging()
@@ -48,6 +54,9 @@ def create_app(config: Config | None = None) -> FastAPI:
         form_limits={"max_part_size": cfg.MAX_CONTENT_LENGTH, "max_files": 4, "max_fields": 20},
     )
     app.state.config = cfg
+    app.state.engine = engine if engine is not None else make_engine(cfg.DATABASE_URL)
+    app.state.session_factory = sessionmaker(app.state.engine, expire_on_commit=False)
+    app.state.cipher = Cipher(cfg.DATA_ENCRYPTION_KEY) if cfg.STORE_MAPPINGS else None
     app.state.job_store = JobStore(
         ttl_seconds=cfg.SESSION_TTL_HOURS * 3600, max_jobs_per_session=cfg.MAX_JOBS_PER_SESSION
     )

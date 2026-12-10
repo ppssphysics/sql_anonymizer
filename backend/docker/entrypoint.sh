@@ -1,6 +1,10 @@
 #!/bin/sh
-# Start the API. ONE worker: jobs and the restored-SQL cache live in this process's memory.
+# Start the API: wait for the database, apply migrations, then serve.
+# ONE worker: the restored-SQL cache lives in this process's memory.
 set -eu
+
+python -m app.cli wait-db --timeout "${DB_WAIT_SECONDS:-60}"
+alembic upgrade head
 
 PROXY_FLAGS=""
 if [ "${TRUST_PROXY:-false}" = "true" ]; then

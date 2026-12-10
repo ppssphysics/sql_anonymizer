@@ -1,13 +1,37 @@
-# SQL Anonymizer: web (Next.js) -> api (FastAPI).
+# SQL Anonymizer: web (Next.js) -> api (FastAPI) -> db (PostgreSQL).
 # Only `web` is published, on the loopback interface by default. TLS is terminated by your
 # reverse proxy in front of it. Secrets come from .env (see .env.example).
 name: sqlanon
 
 services:
+  db:
+    image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    environment:
+      POSTGRES_DB: sqlanon
+      POSTGRES_USER: sqlanon
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sqlanon -d sqlanon"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
   api:
     build: ./backend
     image: sqlanon-api:local
+    depends_on:
+      db:
+        condition: service_healthy
     environment:
+      DATABASE_URL: postgresql+psycopg://sqlanon:${POSTGRES_PASSWORD}@db:5432/sqlanon
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
+      STORE_MAPPINGS: ${STORE_MAPPINGS:-true}
+      JOB_RETENTION_DAYS: ${JOB_RETENTION_DAYS:-30}
       SQLANON_ENV: ${SQLANON_ENV:-production}
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env (see .env.example)}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
@@ -44,8 +68,11 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
+volumes:
+  db-data:
+
 networks:
-  # No internet access: the API (and later the database) can only talk to each other and to web.
+  # No internet access: api and db can only talk to each other and to web.
   backend:
     internal: true
   # Needed to publish web's port to the host.

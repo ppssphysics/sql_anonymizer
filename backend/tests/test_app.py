@@ -10,6 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import make_test_app
+
 from app.config import Config, ConfigError
 from app.main import create_app
 
@@ -18,10 +20,9 @@ ANON = "SELECT a_0001.col_0001 FROM dbo.obj_0001 a_0001 WHERE a_0001.col_0002 = 
 
 
 def make_client(**cfg) -> TestClient:
-    cfg.setdefault("SECRET_KEY", "test-key")
     cfg.setdefault("MAX_CONTENT_LENGTH", 64 * 1024)
     # https base URL: the session cookie is Secure in production mode, as deployed
-    return TestClient(create_app(Config(**cfg)), base_url="https://testserver")
+    return TestClient(make_test_app(**cfg), base_url="https://testserver")
 
 
 @pytest.fixture()
@@ -51,15 +52,32 @@ def test_refuses_to_start_without_secret_key_in_production():
     assert Config.from_env({"SQLANON_ENV": "development"}).SECRET_KEY  # dev: random key
 
 
+def test_refuses_to_start_without_database_or_encryption_key_in_production():
+    with pytest.raises(ConfigError, match="DATABASE_URL"):
+        Config.from_env({"SECRET_KEY": "x"})
+    with pytest.raises(ConfigError, match="DATA_ENCRYPTION_KEY is not set"):
+        Config.from_env({"SECRET_KEY": "x", "DATABASE_URL": "postgresql+psycopg://u:p@db/x"})
+    with pytest.raises(ConfigError, match="key #1 is not a valid Fernet key") as exc:
+        Config.from_env({"SECRET_KEY": "x", "DATABASE_URL": "postgresql+psycopg://u:p@db/x",
+                         "DATA_ENCRYPTION_KEY": "not-a-real-key"})
+    assert "not-a-real-key" not in str(exc.value)
+    # metadata-only mode needs no key
+    c = Config.from_env({"SECRET_KEY": "x", "DATABASE_URL": "postgresql+psycopg://u:p@db/x",
+                         "STORE_MAPPINGS": "false"})
+    assert c.STORE_MAPPINGS is False and c.DATA_ENCRYPTION_KEY == ""
+
+
 def test_config_from_env():
     c = Config.from_env({"SECRET_KEY": "x", "ALLOWLIST": "dbo, Common", "ANONYMIZE_NUMBERS": "true",
-                         "MAX_JOBS_PER_SESSION": "3", "SESSION_COOKIE_SECURE": "false"})
+                         "MAX_JOBS_PER_SESSION": "3", "SESSION_COOKIE_SECURE": "false",
+                         "SQLANON_ENV": "development"})
     assert c.ALLOWLIST == ("dbo", "Common") and c.ANONYMIZE_NUMBERS and c.MAX_JOBS_PER_SESSION == 3
     assert c.cookie_secure is False
     assert Config(SECRET_KEY="x").cookie_secure is True  # production default
+    assert c.DATABASE_URL.startswith("sqlite")  # development default
     assert Config(SECRET_KEY="x", ENV="development").cookie_secure is False
     with pytest.raises(ConfigError, match="MAX_CONTENT_LENGTH"):
-        Config.from_env({"SECRET_KEY": "x", "MAX_CONTENT_LENGTH": "ten"})
+        Config.from_env({"SECRET_KEY": "x", "MAX_CONTENT_LENGTH": "ten", "SQLANON_ENV": "development"})
 
 
 # ------------------------------------------------------------------ basics
@@ -160,7 +178,7 @@ def test_mapping_json_download_and_reupload(client):
     assert json.loads(m.content)["format"] == "sqlanon-mapping"
 
     # another browser session (no jobs) restores with the uploaded JSON...
-    other = TestClient(client.app, base_url="https://testserver")
+    other = TestClient(client.app, base_url="https://testserver")  # same app, new cookie jar
     r = post_deanonymize(other, "SELECT col_0001 FROM obj_0001",
                          files={"mapping_file": ("map.json", m.content, "application/json")})
     assert r.json()["restored_sql"] == "SELECT CustomerName FROM Customers"

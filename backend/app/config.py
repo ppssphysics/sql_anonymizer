@@ -56,6 +56,12 @@ class Config:
     ENABLE_SQLGLOT_CHECK: bool = HAVE_SQLGLOT
     # The sqlglot check is advisory and slow on big inputs: skip it above this size.
     SQLGLOT_MAX_CHARS: int = 200_000
+    # PostgreSQL in production, e.g. postgresql+psycopg://user:pass@db:5432/sqlanon
+    DATABASE_URL: str = ""
+    # Fernet key(s), comma-separated: the first encrypts, all decrypt (rotation). Not in the DB.
+    DATA_ENCRYPTION_KEY: str = ""
+    STORE_MAPPINGS: bool = True
+    JOB_RETENTION_DAYS: int = 30
 
     @property
     def is_development(self) -> bool:
@@ -84,6 +90,10 @@ class Config:
         c.ANONYMIZE_ALIASES = _bool(env.get("ANONYMIZE_ALIASES"), c.ANONYMIZE_ALIASES)
         c.ENABLE_SQLGLOT_CHECK = _bool(env.get("ENABLE_SQLGLOT_CHECK"), HAVE_SQLGLOT) and HAVE_SQLGLOT
         c.SQLGLOT_MAX_CHARS = _int(env, "SQLGLOT_MAX_CHARS", c.SQLGLOT_MAX_CHARS)
+        c.DATABASE_URL = env.get("DATABASE_URL", "").strip()
+        c.DATA_ENCRYPTION_KEY = env.get("DATA_ENCRYPTION_KEY", "").strip()
+        c.STORE_MAPPINGS = _bool(env.get("STORE_MAPPINGS"), c.STORE_MAPPINGS)
+        c.JOB_RETENTION_DAYS = _int(env, "JOB_RETENTION_DAYS", c.JOB_RETENTION_DAYS)
         c.validate()
         return c
 
@@ -100,3 +110,31 @@ class Config:
                     "print(secrets.token_hex(32))\") or use SQLANON_ENV=development locally."
                 )
             self.SECRET_KEY = secrets.token_hex(32)  # dev only: sessions reset on restart
+        if self.JOB_RETENTION_DAYS < 1:
+            raise ConfigError("JOB_RETENTION_DAYS must be at least 1.")
+        if not self.DATABASE_URL:
+            if not self.is_development:
+                raise ConfigError(
+                    "DATABASE_URL is not set. Refusing to start in production mode. Example: "
+                    "postgresql+psycopg://USER:PASSWORD@db:5432/sqlanon"
+                )
+            self.DATABASE_URL = "sqlite+pysqlite:///./sqlanon-dev.sqlite3"
+        if self.STORE_MAPPINGS:
+            from .crypto import CryptoError, validate_keys
+
+            if not self.DATA_ENCRYPTION_KEY:
+                if not self.is_development:
+                    raise ConfigError(
+                        "DATA_ENCRYPTION_KEY is not set and STORE_MAPPINGS is true. Refusing to "
+                        "start in production mode. Generate a key with: python -c \"from "
+                        "cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\" "
+                        "or set STORE_MAPPINGS=false to store metadata only."
+                    )
+                from cryptography.fernet import Fernet
+
+                # dev only: stored mappings become unreadable after a restart
+                self.DATA_ENCRYPTION_KEY = Fernet.generate_key().decode()
+            try:
+                validate_keys(self.DATA_ENCRYPTION_KEY)
+            except CryptoError as exc:
+                raise ConfigError(str(exc)) from None

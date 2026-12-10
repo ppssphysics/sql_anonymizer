@@ -15,6 +15,8 @@ RUN pip install --only-binary=:all: -r requirements.txt \
 
 COPY sqlanon ./sqlanon
 COPY app ./app
+COPY alembic.ini ./
+COPY migrations ./migrations
 COPY docker/entrypoint.sh ./docker/entrypoint.sh
 
 USER 10001

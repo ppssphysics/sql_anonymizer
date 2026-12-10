@@ -15,7 +15,7 @@
     "test:e2e": "playwright test",
     "gen:api": "openapi-typescript ./openapi.json -o ./lib/api-types.ts",
     "check:api": "node scripts/check-api-types.mjs",
-    "gen:openapi": "../backend/.venv/bin/python -m app.cli openapi --out ../frontend/openapi.json"
+    "gen:openapi": "cd ../backend && .venv/bin/python -m app.cli openapi --out ../frontend/openapi.json"
   },
   "dependencies": {
     "next": "16.5.1",
