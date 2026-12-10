@@ -1,12 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { guard } from "./helpers";
+import { guard, logIn } from "./helpers";
 
 const SAMPLE = fileURLToPath(new URL("../../../samples/test_script.sql", import.meta.url));
 
 test("anonymize an uploaded script, download the mapping, restore an edited AI answer", async ({ page }, testInfo) => {
   const g = await guard(page, testInfo);
+  await logIn(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Anonymize a T-SQL script" })).toBeVisible();
 
@@ -60,6 +61,7 @@ test("anonymize an uploaded script, download the mapping, restore an edited AI a
 
 test("a UTF-16 file is decoded by the server and shown in the script box", async ({ page }, testInfo) => {
   const g = await guard(page, testInfo);
+  await logIn(page);
   await page.goto("/");
   const buffer = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("SELECT Größe FROM dbo.Lager\r\n", "utf16le")]);
   await page.setInputFiles("#sql_file", { name: "u16.sql", mimeType: "application/sql", buffer });
@@ -73,6 +75,7 @@ test("a UTF-16 file is decoded by the server and shown in the script box", async
 
 test("an oversized upload gets a clear error", async ({ page }, testInfo) => {
   const g = await guard(page, testInfo);
+  await logIn(page);
   await page.goto("/");
   const buffer = Buffer.alloc(11 * 1024 * 1024, "x");
   await page.setInputFiles("#sql_file", { name: "huge.sql", mimeType: "application/sql", buffer });
@@ -85,6 +88,7 @@ test("an oversized upload gets a clear error", async ({ page }, testInfo) => {
 test("copy with AI instructions puts the prompt and the SQL on the clipboard", async ({ page, context }, testInfo) => {
   const g = await guard(page, testInfo);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await logIn(page);
   await page.goto("/");
   await page.getByLabel("T-SQL script").fill("SELECT o.Total FROM dbo.Orders o WHERE o.Region = 'EMEA'");
   await page.getByRole("button", { name: "Anonymize" }).click();

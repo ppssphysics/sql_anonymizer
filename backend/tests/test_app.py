@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import make_test_app
+from conftest import add_user, logged_in_client, login
 
 from app.config import Config, ConfigError
 from app.main import create_app
@@ -20,9 +20,10 @@ ANON = "SELECT a_0001.col_0001 FROM dbo.obj_0001 a_0001 WHERE a_0001.col_0002 = 
 
 
 def make_client(**cfg) -> TestClient:
+    """A client logged in as a regular user. https base URL: the session cookie is Secure in
+    production mode, as deployed."""
     cfg.setdefault("MAX_CONTENT_LENGTH", 64 * 1024)
-    # https base URL: the session cookie is Secure in production mode, as deployed
-    return TestClient(make_test_app(**cfg), base_url="https://testserver")
+    return logged_in_client(**cfg)
 
 
 @pytest.fixture()
@@ -84,14 +85,19 @@ def test_config_from_env():
 def test_health_session_and_config(client):
     assert client.get("/api/healthz").json() == {"status": "ok"}
     s = client.get("/api/session").json()
-    assert s["authenticated"] is False and len(s["csrf_token"]) > 20
+    assert s["authenticated"] is True and s["user"]["username"] == "alice" and len(s["csrf_token"]) > 20
     assert client.get("/api/session").json()["csrf_token"] == s["csrf_token"]  # stable per session
     c = client.get("/api/config").json()
     assert c["allowlist"][0] == "dbo" and c["max_upload_bytes"] == 64 * 1024
     assert "placeholder" in c["ai_instructions"]
 
 
-def test_security_headers_and_cookie_flags(client):
+def test_security_headers_and_cookie_flags():
+    from conftest import add_user, make_test_app
+
+    app = make_test_app()
+    add_user(app)
+    client = TestClient(app, base_url="https://testserver")
     r = client.get("/api/session")
     assert r.headers["cache-control"] == "no-store"
     assert r.headers["x-content-type-options"] == "nosniff"
@@ -177,8 +183,8 @@ def test_mapping_json_download_and_reupload(client):
     assert re.match(r'attachment; filename="mapping_[0-9a-f]{8}_\d{8}-\d{4}\.json"', m.headers["content-disposition"])
     assert json.loads(m.content)["format"] == "sqlanon-mapping"
 
-    # another browser session (no jobs) restores with the uploaded JSON...
-    other = TestClient(client.app, base_url="https://testserver")  # same app, new cookie jar
+    # another user (another browser) restores with the uploaded JSON...
+    other = logged_in_client(client.app, username="bob")
     r = post_deanonymize(other, "SELECT col_0001 FROM obj_0001",
                          files={"mapping_file": ("map.json", m.content, "application/json")})
     assert r.json()["restored_sql"] == "SELECT CustomerName FROM Customers"
@@ -218,7 +224,7 @@ def test_session_cookie_holds_only_ids():
     raw = c.cookies.get("sqlanon_session")
     payload = TimestampSigner("test-key").unsign(raw)
     data = json.loads(base64.b64decode(payload))
-    assert set(data) == {"csrf", "jobs"}
+    assert set(data) == {"csrf", "jobs", "user_id", "seen"}
     assert all(re.fullmatch(r"[0-9a-f-]{36}", j) for j in data["jobs"])
 
 
@@ -349,11 +355,19 @@ def test_logs_contain_no_sql(client, caplog):
         assert secret not in text
 
 
-def test_concurrent_requests_share_the_store_safely(client):
-    app = client.app
+def test_concurrent_requests_share_the_store_safely(tmp_path):
+    # File-based SQLite: one connection per thread (the in-memory test database shares a single
+    # connection, which is not safe across threads; production uses PostgreSQL with a pool).
+    from conftest import make_test_app
+
+    app = make_test_app(DATABASE_URL=f"sqlite+pysqlite:///{tmp_path / 'c.sqlite3'}")
+
+    for i in range(24):
+        add_user(app, f"user{i}")
 
     def work(i: int) -> tuple[int, str, str]:
         c = TestClient(app, base_url="https://testserver")
+        assert login(c, f"user{i}").status_code == 200
         r = post_anonymize(c, sql=f"SELECT Col{i} FROM Table{i}")
         job_id = r.json()["job_id"]
         back = post_deanonymize(c, "SELECT col_0001 FROM obj_0001", mapping_job=job_id)

@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import hmac
 import secrets
+import time
+import uuid
+from typing import Annotated
 
-from fastapi import Request
+from fastapi import Depends, Request
+from sqlalchemy.orm import Session
 
 from .config import Config
+from .db import User, get_db
 from .errors import ApiError
+from .repositories import UserRepository
 from .session_store import JobStore
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -51,3 +57,55 @@ def session_jobs(request: Request) -> list[str]:
 
 def set_session_jobs(request: Request, ids: list[str]) -> None:
     request.session["jobs"] = ids
+
+
+DbSession = Annotated[Session, Depends(get_db, scope="function")]
+
+
+def current_user(request: Request, db: DbSession) -> User:
+    """The logged-in, active user, or 401. Re-checked on every request, so disabling an
+    account takes effect immediately."""
+    raw = request.session.get("user_id")
+    user = None
+    if isinstance(raw, str):
+        try:
+            user = UserRepository(db).get(uuid.UUID(raw))
+        except ValueError:
+            user = None
+    if user is None or not user.is_active:
+        if raw is not None:
+            request.session.clear()
+        raise ApiError(401, "not_authenticated", "Please log in.")
+    _touch(request)
+    return user
+
+
+_SLIDE_SECONDS = 300
+_clock = time.time  # patched in tests
+
+
+def _touch(request: Request) -> None:
+    """Sliding expiry: the session cookie is only re-sent when the session changes, so record
+    activity in 5-minute steps. The cookie (Max-Age = SESSION_TTL_HOURS) is then renewed at most
+    every 5 minutes while the user is active, and expires after SESSION_TTL_HOURS of inactivity."""
+    step = int(_clock() // _SLIDE_SECONDS)
+    if request.session.get("seen") != step:
+        request.session["seen"] = step
+
+
+def require_ready_user(user: Annotated[User, Depends(current_user)]) -> User:
+    """A logged-in user who has no pending forced password change."""
+    if user.must_change_password:
+        raise ApiError(403, "password_change_required", "Please change your temporary password first.")
+    return user
+
+
+def require_admin(user: Annotated[User, Depends(require_ready_user)]) -> User:
+    if user.role != "admin":
+        raise ApiError(403, "forbidden", "Administrators only.")
+    return user
+
+
+CurrentUser = Annotated[User, Depends(current_user)]
+ReadyUser = Annotated[User, Depends(require_ready_user)]
+AdminUser = Annotated[User, Depends(require_admin)]

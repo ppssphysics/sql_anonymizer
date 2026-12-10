@@ -21,13 +21,13 @@ from sqlanon import (
 )
 
 from ..config import Config
-from ..deps import get_config, get_store, session_jobs, set_session_jobs
+from ..deps import require_ready_user, get_config, get_store, session_jobs, set_session_jobs
 from ..errors import ApiError
 from ..inputs import label_for, read_mapping, read_sql
 from ..schemas import AnonymizeResponse, DeanonymizeResponse, ErrorResponse
 from ..session_store import Job, JobStore
 
-router = APIRouter(tags=["anonymize"])
+router = APIRouter(tags=["anonymize"], dependencies=[Depends(require_ready_user)])
 
 _ERRORS = {400: {"model": ErrorResponse}, 403: {"model": ErrorResponse}, 413: {"model": ErrorResponse}}
 

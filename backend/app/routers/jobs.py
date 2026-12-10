@@ -9,12 +9,12 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 
-from ..deps import get_store, session_jobs
+from ..deps import require_ready_user, get_store, session_jobs
 from ..errors import ApiError
 from ..schemas import ErrorResponse, JobList, JobSummary
 from ..session_store import Job, JobStore
 
-router = APIRouter(tags=["jobs"])
+router = APIRouter(tags=["jobs"], dependencies=[Depends(require_ready_user)])
 PAGE_SIZE = 50
 
 

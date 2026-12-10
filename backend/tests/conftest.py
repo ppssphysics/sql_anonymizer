@@ -50,3 +50,48 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if "pg" in item.keywords:
             item.add_marker(skip)
+
+
+@pytest.fixture(autouse=True)
+def _fast_password_hashing(monkeypatch):
+    """Production Argon2 parameters cost 64 MB and tens of ms per hash: use cheap ones in tests."""
+    from argon2 import PasswordHasher
+
+    import app.auth as auth
+
+    fast = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
+    monkeypatch.setattr(auth, "_hasher", fast)
+    monkeypatch.setattr(auth, "_DUMMY_HASH", fast.hash("dummy"))
+
+
+TEST_PASSWORD = "correct horse battery staple"
+
+
+def add_user(app, username="alice", *, role="user", password=TEST_PASSWORD, must_change=False, active=True):
+    from app.auth import hash_password
+    from app.repositories import UserRepository
+
+    with app.state.session_factory() as db:
+        user = UserRepository(db).create(username, hash_password(password), role=role,
+                                         must_change_password=must_change)
+        user.is_active = active
+        db.commit()
+        return user.id
+
+
+def login(client, username="alice", password=TEST_PASSWORD):
+    token = client.get("/api/session").json()["csrf_token"]
+    return client.post("/api/login", json={"username": username, "password": password},
+                       headers={"X-CSRF-Token": token})
+
+
+def logged_in_client(app=None, username="alice", role="user", **cfg):
+    """A TestClient for `app` (a new one if None) logged in as a new user."""
+    from fastapi.testclient import TestClient
+
+    app = app if app is not None else make_test_app(**cfg)
+    add_user(app, username, role=role)
+    client = TestClient(app, base_url="https://testserver")
+    r = login(client, username)
+    assert r.status_code == 200, r.text
+    return client

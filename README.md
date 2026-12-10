@@ -28,7 +28,15 @@ python3 -c "import secrets; print(secrets.token_hex(32))"
 docker compose up --build -d
 ```
 
-Open http://127.0.0.1:3000 (change `WEB_BIND` / `WEB_PORT` in `.env` if the port is taken).
+Create the first administrator (prints a temporary password, to be changed at first login):
+
+```bash
+docker compose exec api python -m app.cli create-user alice --admin
+```
+
+Open http://127.0.0.1:3000 (change `WEB_BIND` / `WEB_PORT` in `.env` if the port is taken) and
+log in. Other account commands: `create-user NAME`, `set-password NAME`, `disable-user NAME`,
+`enable-user NAME` (see `python -m app.cli --help`). There is no self-registration.
 
 - Only the `web` container (Next.js) is published, on the loopback interface by default. It
   forwards `/api/*` to the `api` container (FastAPI), which is not published and has no internet

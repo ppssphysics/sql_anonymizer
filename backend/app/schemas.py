@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from sqlanon import AnonymizeResult, DeanonymizeResult
 from sqlanon.deanonymize import Location as CoreLocation
@@ -36,6 +36,16 @@ class UserInfo(_Model):
     username: str
     role: Literal["user", "admin"]
     must_change_password: bool
+
+
+class LoginRequest(_Model):
+    username: str = Field(min_length=1, max_length=150)
+    password: str = Field(min_length=1, max_length=1024)
+
+
+class PasswordChangeRequest(_Model):
+    current_password: str = Field(min_length=1, max_length=1024)
+    new_password: str = Field(min_length=1, max_length=1024)
 
 
 class SessionInfo(_Model):

@@ -9,8 +9,11 @@ export async function guard(page: Page, testInfo: TestInfo) {
     const url = req.url();
     if (!url.startsWith(origin) && !url.startsWith("data:") && !url.startsWith("blob:")) foreign.push(url);
   });
+  // Script errors and console.error calls. Chromium's own "Failed to load resource: ... 4xx"
+  // lines are skipped: expected refusals (401/403/413) are asserted through behaviour instead.
+  page.on("pageerror", (err) => consoleErrors.push(err.message));
   page.on("console", (msg) => {
-    if (msg.type() === "error") consoleErrors.push(msg.text());
+    if (msg.type() === "error" && !msg.text().startsWith("Failed to load resource")) consoleErrors.push(msg.text());
   });
   await page.addInitScript(() => {
     (window as unknown as { __csp: string[] }).__csp = [];
@@ -23,7 +26,7 @@ export async function guard(page: Page, testInfo: TestInfo) {
       const csp = await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp);
       expect(csp, "CSP violations").toEqual([]);
       expect(foreign, "requests to other hosts").toEqual([]);
-      expect(consoleErrors.filter((e) => !e.includes("413")), "console errors").toEqual([]);
+      expect(consoleErrors, "console errors").toEqual([]);
       const storage = await page.evaluate(async () => ({
         local: localStorage.length,
         session: sessionStorage.length,
@@ -32,4 +35,12 @@ export async function guard(page: Page, testInfo: TestInfo) {
       expect(storage, "browser storage").toEqual({ local: 0, session: 0, idb: 0 });
     },
   };
+}
+
+export async function logIn(page: Page, user = process.env.E2E_USER!, password = process.env.E2E_PASSWORD!) {
+  await page.goto("/login");
+  await page.getByLabel("Username").fill(user);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Log in" }).click();
+  await page.waitForURL((url) => url.pathname !== "/login");
 }

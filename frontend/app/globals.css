@@ -48,3 +48,5 @@ button:disabled, a.button[aria-disabled="true"] { opacity:.5; cursor:not-allowed
 .top .user { color:var(--muted); font-size:.9rem; }
 .inline-form { display:inline; }
 .pager { display:flex; gap:.5rem; align-items:center; margin:.5rem 0; }
+.card.narrow { max-width:420px; }
+.top .user button { margin:0 0 0 .5rem; padding:.2rem .6rem; }

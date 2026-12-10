@@ -6,6 +6,7 @@
  * Nothing here logs, caches or persists request or response bodies.
  */
 import type { components } from "./api-types";
+import { loginUrl } from "./nav";
 
 export type Schemas = components["schemas"];
 export type SessionInfo = Schemas["SessionInfo"];
@@ -45,9 +46,13 @@ async function parse<T>(res: Response): Promise<T> {
   } catch {
     // non-JSON error body (e.g. a proxy in between): keep the generic message
   }
-  if (res.status === 401 && typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
-    const next = encodeURIComponent(window.location.pathname);
-    window.location.assign(`/login?next=${next}`);
+  if (typeof window !== "undefined") {
+    const path = window.location.pathname;
+    if (res.status === 401 && detail.code === "not_authenticated" && !path.startsWith("/login")) {
+      window.location.assign(loginUrl(path));
+    } else if (detail.code === "password_change_required" && !path.startsWith("/account/password")) {
+      window.location.assign("/account/password");
+    }
   }
   throw new ApiError(res.status, detail);
 }
@@ -94,8 +99,27 @@ export async function apiPost<T>(path: string, body: FormData | object | null): 
   return parse<T>(res);
 }
 
+export async function login(username: string, password: string): Promise<SessionInfo> {
+  const session = await apiPost<SessionInfo>("/api/login", { username, password });
+  csrfToken = session.csrf_token; // the session (and its CSRF token) is new after login
+  return session;
+}
+
+export async function logout(): Promise<void> {
+  await apiPost<void>("/api/logout", null);
+  csrfToken = null;
+}
+
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  await apiPost<void>("/api/account/password", { current_password: currentPassword, new_password: newPassword });
+  csrfToken = null; // the server issued a fresh session
+}
+
 export const api = {
   session: getSession,
+  login,
+  logout,
+  changePassword,
   config: () => apiGet<AppConfig>("/api/config"),
   jobs: (kind?: "anonymize" | "restore", page = 1) =>
     apiGet<JobList>(`/api/jobs?page=${page}${kind ? `&kind=${kind}` : ""}`),

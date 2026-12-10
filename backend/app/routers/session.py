@@ -1,32 +1,107 @@
+"""Session, login, logout, password change and UI configuration."""
+
 from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 
 from sqlanon.prompt import AI_INSTRUCTIONS
 
+from ..auth import (
+    LOGIN_FAILED_MESSAGE,
+    PasswordPolicyError,
+    attempt_login,
+    check_password_policy,
+    hash_password,
+    verify_password,
+)
 from ..config import Config
-from ..deps import csrf_token, get_config
-from ..schemas import AppConfig, SessionInfo
+from ..db import User
+from ..deps import CurrentUser, DbSession, ReadyUser, csrf_token, current_user, get_config
+from ..errors import ApiError
+from ..schemas import AppConfig, ErrorResponse, LoginRequest, PasswordChangeRequest, SessionInfo, UserInfo
 
 router = APIRouter(tags=["session"])
 
 
+def _session_info(request: Request, user: User | None) -> SessionInfo:
+    return SessionInfo(
+        authenticated=user is not None,
+        user=None if user is None else UserInfo(
+            username=user.username, role=user.role,  # type: ignore[arg-type]
+            must_change_password=user.must_change_password,
+        ),
+        csrf_token=csrf_token(request),
+    )
+
+
 @router.get("/session", response_model=SessionInfo)
-def get_session(request: Request) -> SessionInfo:
-    # Authentication arrives in a later phase; for now every visitor is anonymous.
-    return SessionInfo(authenticated=False, user=None, csrf_token=csrf_token(request))
+def get_session(request: Request, db: DbSession) -> SessionInfo:
+    """Who am I. Open to everyone: it is how the frontend gets its CSRF token."""
+    try:
+        user: User | None = current_user(request, db)
+    except ApiError:
+        user = None
+    return _session_info(request, user)
+
+
+@router.post("/login", response_model=SessionInfo, responses={401: {"model": ErrorResponse}})
+def login(
+    request: Request, body: LoginRequest, db: DbSession, cfg: Annotated[Config, Depends(get_config)]
+) -> SessionInfo:
+    result = attempt_login(
+        db, body.username, body.password,
+        max_failures=cfg.LOGIN_MAX_FAILURES, lock_minutes=cfg.LOGIN_LOCK_MINUTES,
+    )
+    if result.user is None:
+        # Failed-attempt counters must be saved even though the request fails.
+        db.commit()
+        raise ApiError(401, "login_failed", LOGIN_FAILED_MESSAGE)
+    # New session on login (prevents session fixation): only the user id and a fresh CSRF token.
+    request.session.clear()
+    request.session["user_id"] = str(result.user.id)
+    return _session_info(request, result.user)
+
+
+@router.post("/logout", status_code=204, response_class=Response)
+def logout(request: Request) -> Response:
+    request.session.clear()
+    return Response(status_code=204)
+
+
+@router.post(
+    "/account/password",
+    status_code=204,
+    response_class=Response,
+    responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}},
+)
+def change_password(request: Request, body: PasswordChangeRequest, user: CurrentUser, db: DbSession) -> Response:
+    if not verify_password(user.password_hash, body.current_password):
+        raise ApiError(400, "wrong_password", "The current password is not correct.")
+    if body.new_password == body.current_password:
+        raise ApiError(400, "password_policy", "The new password must differ from the current one.")
+    try:
+        check_password_policy(body.new_password)
+    except PasswordPolicyError as exc:
+        raise ApiError(400, "password_policy", str(exc)) from None
+    user.password_hash = hash_password(body.new_password)
+    user.must_change_password = False
+    user.failed_logins = 0
+    # Keep this browser logged in, with a fresh session.
+    request.session.clear()
+    request.session["user_id"] = str(user.id)
+    return Response(status_code=204)
 
 
 @router.get("/config", response_model=AppConfig)
-def get_app_config(cfg: Annotated[Config, Depends(get_config)]) -> AppConfig:
+def get_app_config(_user: ReadyUser, cfg: Annotated[Config, Depends(get_config)]) -> AppConfig:
     return AppConfig(
         allowlist=list(cfg.ALLOWLIST),
         anonymize_numbers=cfg.ANONYMIZE_NUMBERS,
         anonymize_aliases=cfg.ANONYMIZE_ALIASES,
         max_upload_bytes=cfg.MAX_CONTENT_LENGTH,
         ai_instructions=AI_INSTRUCTIONS,
-        store_mappings=False,
-        retention_days=None,
+        store_mappings=cfg.STORE_MAPPINGS,
+        retention_days=cfg.JOB_RETENTION_DAYS if cfg.STORE_MAPPINGS else None,
     )
