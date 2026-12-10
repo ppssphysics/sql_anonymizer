@@ -16,6 +16,7 @@ export function Dialog({
   tone = "accent",
   children,
   footer,
+  size = "md",
 }: {
   open: boolean;
   onClose: () => void;
@@ -25,6 +26,7 @@ export function Dialog({
   tone?: "accent" | "danger" | "warn" | "ok";
   children?: ReactNode;
   footer?: ReactNode;
+  size?: "md" | "lg";
 }) {
   const ref = useRef<HTMLDialogElement>(null);
 
@@ -58,7 +60,11 @@ export function Dialog({
         onClose();
       }}
       onClick={(e) => e.target === ref.current && onClose()} // click on the backdrop
-      className="m-auto w-[min(92vw,440px)] rounded-2xl border border-border bg-surface p-0 text-ink shadow-pop backdrop:bg-ink/40 backdrop:backdrop-blur-[2px] open:animate-slide-up"
+      className={cn(
+        "m-auto max-h-[90vh] rounded-2xl border border-border bg-surface p-0 text-ink shadow-pop",
+        "backdrop:bg-ink/40 backdrop:backdrop-blur-[2px] open:animate-slide-up",
+        size === "lg" ? "w-[min(94vw,620px)]" : "w-[min(92vw,440px)]",
+      )}
     >
       {open && (
         <div className="p-6">

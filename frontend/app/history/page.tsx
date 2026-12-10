@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { HistoryView } from "@/components/history/history-view";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "History · SQL Anonymizer" };
-
+/** History became My List (the home page). */
 export default function HistoryPage() {
-  return <HistoryView />;
+  redirect("/");
 }

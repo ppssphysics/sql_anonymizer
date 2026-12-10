@@ -99,7 +99,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Anonymize Route */
+        /**
+         * Anonymize Route
+         * @description Anonymize inside a job (work item). Without ``work_item_id`` an untitled job is created.
+         *     Inside a job that already has a mapping, that mapping is continued (same placeholders)
+         *     unless ``continue_mapping`` is false or another mapping to extend is given.
+         */
         post: operations["anonymize_route_api_anonymize_post"];
         delete?: never;
         options?: never;
@@ -133,7 +138,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Deanonymize Route */
+        /**
+         * Deanonymize Route
+         * @description Restore inside a job. The mapping is the uploaded file, else ``mapping_job``, else the
+         *     job's latest mapping. The run joins the given job, else the job of the mapping's run, else a
+         *     new untitled job.
+         */
         post: operations["deanonymize_route_api_deanonymize_post"];
         delete?: never;
         options?: never;
@@ -280,6 +290,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/work-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Work Items */
+        get: operations["list_work_items_api_work_items_get"];
+        put?: never;
+        /** Create Work Item */
+        post: operations["create_work_item_api_work_items_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work-items/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Work Item */
+        get: operations["get_work_item_api_work_items__item_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Work Item */
+        delete: operations["delete_work_item_api_work_items__item_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Work Item */
+        patch: operations["update_work_item_api_work_items__item_id__patch"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -400,6 +447,8 @@ export interface components {
             anonymize_aliases?: boolean | null;
             /** Anonymize Numbers */
             anonymize_numbers?: boolean | null;
+            /** Continue Mapping */
+            continue_mapping?: boolean | null;
             /** Extend File */
             extend_file?: string | null;
             /** Extend Job */
@@ -410,6 +459,8 @@ export interface components {
             sql?: string | null;
             /** Sql File */
             sql_file?: string | null;
+            /** Work Item Id */
+            work_item_id?: string | null;
         };
         /** Body_deanonymize_route_api_deanonymize_post */
         Body_deanonymize_route_api_deanonymize_post: {
@@ -421,6 +472,8 @@ export interface components {
             sql?: string | null;
             /** Sql File */
             sql_file?: string | null;
+            /** Work Item Id */
+            work_item_id?: string | null;
         };
         /** CreateUserRequest */
         CreateUserRequest: {
@@ -497,7 +550,10 @@ export interface components {
             /** Pages */
             pages: number;
         };
-        /** JobSummary */
+        /**
+         * JobSummary
+         * @description One run (anonymize or restore) inside a work item.
+         */
         JobSummary: {
             /**
              * Created At
@@ -540,6 +596,8 @@ export interface components {
             report_counts: {
                 [key: string]: number;
             } | null;
+            /** Work Item Id */
+            work_item_id: string | null;
         };
         /** KeptWord */
         KeptWord: {
@@ -669,6 +727,142 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** WorkItemDetail */
+        WorkItemDetail: {
+            /** Anonymize Runs */
+            anonymize_runs: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Has Mapping */
+            has_mapping: boolean;
+            /** Id */
+            id: string;
+            latest_anonymize: components["schemas"]["JobSummary"] | null;
+            latest_restore: components["schemas"]["JobSummary"] | null;
+            /** Notes */
+            notes: string | null;
+            /** Placeholders */
+            placeholders: number | null;
+            /**
+             * Purpose
+             * @enum {string}
+             */
+            purpose: "optimization" | "data_modeling" | "debugging" | "review" | "documentation" | "migration" | "other";
+            /** Reference */
+            reference: string | null;
+            /** Restore Runs */
+            restore_runs: number;
+            /** Runs */
+            runs: components["schemas"]["JobSummary"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "anonymized" | "blocked" | "restored" | "needs_review" | "expired";
+            /** Target */
+            target: string | null;
+            /** Title */
+            title: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** WorkItemIn */
+        WorkItemIn: {
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Purpose
+             * @enum {string}
+             */
+            purpose: "optimization" | "data_modeling" | "debugging" | "review" | "documentation" | "migration" | "other";
+            /** Reference */
+            reference?: string | null;
+            /** Target */
+            target?: string | null;
+            /** Title */
+            title: string;
+        };
+        /** WorkItemList */
+        WorkItemList: {
+            /** Items */
+            items: components["schemas"]["WorkItemSummary"][];
+            /** Page */
+            page: number;
+            /** Pages */
+            pages: number;
+            /** Total */
+            total: number;
+        };
+        /** WorkItemPatch */
+        WorkItemPatch: {
+            /** Notes */
+            notes?: string | null;
+            /** Purpose */
+            purpose?: ("optimization" | "data_modeling" | "debugging" | "review" | "documentation" | "migration" | "other") | null;
+            /** Reference */
+            reference?: string | null;
+            /** Target */
+            target?: string | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** WorkItemSummary */
+        WorkItemSummary: {
+            /** Anonymize Runs */
+            anonymize_runs: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Has Mapping */
+            has_mapping: boolean;
+            /** Id */
+            id: string;
+            latest_anonymize: components["schemas"]["JobSummary"] | null;
+            latest_restore: components["schemas"]["JobSummary"] | null;
+            /** Placeholders */
+            placeholders: number | null;
+            /**
+             * Purpose
+             * @enum {string}
+             */
+            purpose: "optimization" | "data_modeling" | "debugging" | "review" | "documentation" | "migration" | "other";
+            /** Reference */
+            reference: string | null;
+            /** Restore Runs */
+            restore_runs: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "anonymized" | "blocked" | "restored" | "needs_review" | "expired";
+            /** Target */
+            target: string | null;
+            /** Title */
+            title: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
     };
     responses: never;
@@ -1559,6 +1753,239 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionInfo"];
+                };
+            };
+        };
+    };
+    list_work_items_api_work_items_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                purpose?: ("optimization" | "data_modeling" | "debugging" | "review" | "documentation" | "migration" | "other") | null;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkItemList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_work_item_api_work_items_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkItemIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkItemDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_work_item_api_work_items__item_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkItemDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_work_item_api_work_items__item_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_work_item_api_work_items__item_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkItemPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkItemDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

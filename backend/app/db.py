@@ -56,7 +56,43 @@ class User(Base):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
 
+PURPOSES = ("optimization", "data_modeling", "debugging", "review", "documentation", "migration", "other")
+
+
+class WorkItem(Base):
+    """What the UI calls a *job*: one piece of work (anonymize, ask the AI, restore), with the
+    details the user gave when starting it. Its runs are rows of the ``jobs`` table.
+
+    Title, reference, target and notes are free text that often names real systems or objects:
+    they are stored encrypted, and deleted with the job's content at expiry.
+    """
+
+    __tablename__ = "work_items"
+    __table_args__ = (
+        CheckConstraint(
+            "purpose IN ('optimization', 'data_modeling', 'debugging', 'review', 'documentation', "
+            "'migration', 'other')",
+            name="ck_work_items_purpose",
+        ),
+        Index("ix_work_items_user_updated", "user_id", "updated_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    purpose: Mapped[str] = mapped_column(String(20), default="other")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)  # last activity
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    title_enc: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+    reference_enc: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+    target_enc: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+    notes_enc: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+
+
 class Job(Base):
+    """One *run* inside a work item: an anonymization or a restore (historical table name)."""
+
     __tablename__ = "jobs"
     __table_args__ = (
         CheckConstraint("kind IN ('anonymize', 'restore')", name="ck_jobs_kind"),
@@ -66,6 +102,9 @@ class Job(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)  # == the mapping's job_id
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     kind: Mapped[str] = mapped_column(String(16))
+    work_item_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("work_items.id", ondelete="SET NULL"), default=None, index=True
+    )
     parent_job_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("jobs.id", ondelete="SET NULL"), default=None
     )

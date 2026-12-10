@@ -58,8 +58,7 @@ LONG_KEY = "k" * 40
 
 def test_refuses_a_short_secret_key_in_production():
     with pytest.raises(ConfigError, match="SECRET_KEY is too short") as exc:
-        Config.from_env({"SECRET_KEY": "changeme", "DATABASE_URL": "postgresql+psycopg://u:p@db/x",
-                         "STORE_MAPPINGS": "false"})
+        Config.from_env({"SECRET_KEY": "changeme", "DATABASE_URL": "postgresql+psycopg://u:p@db/x"})
     assert "changeme" not in str(exc.value)
     assert Config.from_env({"SECRET_KEY": "short", "SQLANON_ENV": "development"}).SECRET_KEY == "short"
 
@@ -69,14 +68,15 @@ def test_refuses_to_start_without_database_or_encryption_key_in_production():
         Config.from_env({"SECRET_KEY": LONG_KEY})
     with pytest.raises(ConfigError, match="DATA_ENCRYPTION_KEY is not set"):
         Config.from_env({"SECRET_KEY": LONG_KEY, "DATABASE_URL": "postgresql+psycopg://u:p@db/x"})
+    # job details are always encrypted: the key is needed even when mappings are not stored
+    with pytest.raises(ConfigError, match="DATA_ENCRYPTION_KEY is not set"):
+        Config.from_env({"SECRET_KEY": LONG_KEY, "DATABASE_URL": "postgresql+psycopg://u:p@db/x",
+                         "STORE_MAPPINGS": "false"})
     with pytest.raises(ConfigError, match="key #1 is not a valid Fernet key") as exc:
         Config.from_env({"SECRET_KEY": LONG_KEY, "DATABASE_URL": "postgresql+psycopg://u:p@db/x",
                          "DATA_ENCRYPTION_KEY": "not-a-real-key"})
     assert "not-a-real-key" not in str(exc.value)
-    # metadata-only mode needs no key
-    c = Config.from_env({"SECRET_KEY": LONG_KEY, "DATABASE_URL": "postgresql+psycopg://u:p@db/x",
-                         "STORE_MAPPINGS": "false"})
-    assert c.STORE_MAPPINGS is False and c.DATA_ENCRYPTION_KEY == ""
+
 
 
 def test_config_from_env():

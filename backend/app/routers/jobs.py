@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import math
-from datetime import timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 
 from ..audit import AuditLog
-from ..db import Job
 from ..deps import DbSession, ReadyUser, record_failure, require_ready_user
 from ..errors import ApiError
 from ..jobs import JobStorage, Storage, parse_job_id
@@ -28,29 +26,6 @@ def _attachment(body: bytes, filename: str, media_type: str) -> Response:
     )
 
 
-def _utc(dt):  # type: ignore[no-untyped-def]
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
-
-
-def summary(storage: JobStorage, job: Job) -> JobSummary:
-    return JobSummary(
-        job_id=str(job.id),
-        kind=job.kind,  # type: ignore[arg-type]
-        created_at=_utc(job.created_at),
-        expires_at=_utc(job.expires_at),
-        label=storage.label(job),
-        leak_ok=job.leak_ok,
-        original_chars=job.original_chars,
-        output_chars=job.output_chars,
-        placeholder_counts={str(k): int(v) for k, v in (job.placeholder_counts or {}).items()},
-        report_counts=None if job.report_counts is None else {str(k): int(v) for k, v in job.report_counts.items()},
-        parent_job_id=None if job.parent_job_id is None else str(job.parent_job_id),
-        has_mapping=storage.has_mapping(job),
-        has_anonymized_sql=storage.has_anonymized_sql(job),
-        has_restored_sql=storage.has_restored_sql(job),
-    )
-
-
 @router.get("/jobs", response_model=JobList)
 def list_jobs(
     user: ReadyUser,
@@ -59,7 +34,7 @@ def list_jobs(
     page: Annotated[int, Query(ge=1)] = 1,
 ) -> JobList:
     jobs, total = storage.repo.list(user.id, kind=kind, page=page, page_size=PAGE_SIZE)
-    return JobList(items=[summary(storage, j) for j in jobs], page=page,
+    return JobList(items=[storage.summary(j) for j in jobs], page=page,
                    pages=max(1, math.ceil(total / PAGE_SIZE)))
 
 

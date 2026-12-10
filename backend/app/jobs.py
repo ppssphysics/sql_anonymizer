@@ -25,6 +25,7 @@ from .db import Job
 from .deps import DbSession, get_config
 from .errors import ApiError
 from .repositories import JobRepository
+from .schemas import JobSummary
 from .restore_cache import RESTORED_TTL_SECONDS, MemoryCache
 
 LABEL_NOT_STORED = "(label not stored)"
@@ -84,12 +85,12 @@ class JobStorage:
     # ------------------------------------------------------------------ writes
     def save_anonymize(
         self, user_id: uuid.UUID, res: AnonymizeResult, *, source_codec: str | None,
-        options: dict, parent_job_id: uuid.UUID | None,
+        options: dict, parent_job_id: uuid.UUID | None, work_item_id: uuid.UUID | None = None,
     ) -> Job:
         job_id = uuid.UUID(res.mapping.job_id)
         label = label_for(res.stripped_sql)
         job = Job(
-            id=job_id, user_id=user_id, kind="anonymize", parent_job_id=parent_job_id,
+            id=job_id, user_id=user_id, kind="anonymize", parent_job_id=parent_job_id, work_item_id=work_item_id,
             created_at=_now(), expires_at=_now() + timedelta(days=self.cfg.JOB_RETENTION_DAYS),
             source_sha256=hashlib.sha256(res.stripped_sql.encode("utf-8")).hexdigest(),
             source_encoding=source_codec,
@@ -113,11 +114,11 @@ class JobStorage:
 
     def save_restore(
         self, user_id: uuid.UUID, res: DeanonymizeResult, *, source_text: str, source_codec: str | None,
-        mapping: Mapping, parent_job_id: uuid.UUID | None,
+        mapping: Mapping, parent_job_id: uuid.UUID | None, work_item_id: uuid.UUID | None = None,
     ) -> Job:
         r = res.report
         job = Job(
-            id=uuid.uuid4(), user_id=user_id, kind="restore", parent_job_id=parent_job_id,
+            id=uuid.uuid4(), user_id=user_id, kind="restore", parent_job_id=parent_job_id, work_item_id=work_item_id,
             created_at=_now(), expires_at=_now() + timedelta(days=self.cfg.JOB_RETENTION_DAYS),
             source_sha256=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
             source_encoding=source_codec,
@@ -173,6 +174,25 @@ class JobStorage:
                 return LABEL_NOT_STORED
         cached = self.cache.get(job.user_id, job.id, "label")
         return cached if cached is not None else LABEL_NOT_STORED
+
+    def summary(self, job: Job) -> JobSummary:
+        return JobSummary(
+            job_id=str(job.id),
+            kind=job.kind,  # type: ignore[arg-type]
+            work_item_id=None if job.work_item_id is None else str(job.work_item_id),
+            created_at=_aware(job.created_at),
+            expires_at=_aware(job.expires_at),
+            label=self.label(job),
+            leak_ok=job.leak_ok,
+            original_chars=job.original_chars,
+            output_chars=job.output_chars,
+            placeholder_counts={str(k): int(v) for k, v in (job.placeholder_counts or {}).items()},
+            report_counts=None if job.report_counts is None else {str(k): int(v) for k, v in job.report_counts.items()},
+            parent_job_id=None if job.parent_job_id is None else str(job.parent_job_id),
+            has_mapping=self.has_mapping(job),
+            has_anonymized_sql=self.has_anonymized_sql(job),
+            has_restored_sql=self.has_restored_sql(job),
+        )
 
     def has_mapping(self, job: Job) -> bool:
         return job.kind == "anonymize" and self._available(job, "mapping", job.mapping_enc)

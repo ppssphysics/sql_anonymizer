@@ -31,12 +31,12 @@ def tables(url: str) -> set[str]:
 def check_cycle(url: str, monkeypatch) -> None:
     cfg = alembic_cfg(url, monkeypatch)
     command.upgrade(cfg, "head")
-    assert tables(url) == {"users", "jobs", "audit_events"}
+    assert tables(url) == {"users", "jobs", "audit_events", "work_items"}
     command.check(cfg)  # raises if the models differ from the migrations
     command.downgrade(cfg, "base")
     assert tables(url) == set()
     command.upgrade(cfg, "head")
-    assert tables(url) == {"users", "jobs", "audit_events"}
+    assert tables(url) == {"users", "jobs", "audit_events", "work_items"}
 
 
 def test_migrations_up_down_up_on_sqlite(tmp_path, monkeypatch):
@@ -79,4 +79,31 @@ def test_audit_events_are_append_only_on_postgresql(pg_url, monkeypatch):
                 conn.execute(text(stmt))
     with eng.connect() as conn:
         assert conn.execute(text("SELECT count(*), min(outcome) FROM audit_events")).one() == (1, "denied")
+    eng.dispose()
+
+
+def test_existing_runs_are_grouped_into_untitled_work_items(tmp_path, monkeypatch):
+    url = f"sqlite+pysqlite:///{tmp_path / 'g.sqlite3'}"
+    cfg = alembic_cfg(url, monkeypatch)
+    command.upgrade(cfg, "0001")
+    eng = create_engine(url)
+    u, a1, r1, r2, x = (uuid.uuid4().hex for _ in range(5))
+    with eng.begin() as conn:
+        conn.execute(text("INSERT INTO users (id, username, password_hash, role, is_active, must_change_password, "
+                          "failed_logins, created_at) VALUES (:u, 'old', 'h', 'user', 1, 0, 0, '2026-01-01')"), {"u": u})
+        for run, kind, parent, day in ((a1, "anonymize", None, "02"), (r1, "restore", a1, "03"),
+                                       (x, "anonymize", a1, "04"), (r2, "restore", None, "05")):
+            conn.execute(text(
+                "INSERT INTO jobs (id, user_id, kind, parent_job_id, created_at, expires_at, source_sha256, "
+                "original_chars, stripped_chars, output_chars, placeholder_counts, options, leak_ok) VALUES "
+                "(:id, :u, :k, :p, :c, :e, 'h', 1, 1, 1, '{}', '{}', 1)"),
+                {"id": run, "u": u, "k": kind, "p": parent, "c": f"2026-01-{day} 00:00:00", "e": f"2026-02-{day} 00:00:00"})
+    command.upgrade(cfg, "head")
+    with eng.connect() as conn:
+        items = {r[0]: r[1] for r in conn.execute(text("SELECT id, work_item_id FROM jobs"))}
+        assert items[a1] == items[r1] == items[x]  # the anonymize run, its restore and its extension
+        assert items[r2] != items[a1]  # a restore from an uploaded mapping stands alone
+        rows = conn.execute(text("SELECT purpose, title_enc, expires_at FROM work_items ORDER BY created_at")).all()
+        assert [r[0] for r in rows] == ["other", "other"] and rows[0][1] is None
+        assert str(rows[0][2]).startswith("2026-02-04")  # the latest expiry of its runs
     eng.dispose()

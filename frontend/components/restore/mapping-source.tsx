@@ -1,7 +1,6 @@
 "use client";
 
-import { Check, Clock, FileJson, History as HistoryIcon, KeyRound } from "lucide-react";
-import Link from "next/link";
+import { Check, Clock, FileJson, KeyRound } from "lucide-react";
 import type { JobSummary } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { relativeTime } from "@/lib/format";
@@ -12,44 +11,41 @@ import { EmptyState } from "../ui/empty-state";
 import { Segmented } from "../ui/segmented";
 
 export type MappingSourceMode = "job" | "file";
-const VISIBLE_JOBS = 6;
 
 export function MappingSource({
   mode,
   onMode,
-  jobs,
-  jobId,
-  onJob,
+  runs,
+  runId,
+  onRun,
   file,
   onFile,
 }: {
   mode: MappingSourceMode;
   onMode: (m: MappingSourceMode) => void;
-  jobs: JobSummary[];
-  jobId: string;
-  onJob: (id: string) => void;
+  /** This job's anonymize runs that still have a mapping, newest first. */
+  runs: JobSummary[];
+  runId: string;
+  onRun: (id: string) => void;
   file: File | null;
   onFile: (f: File | null) => void;
 }) {
-  const usable = jobs.filter((j) => j.has_mapping);
-  // keep a preselected job (from History) visible even if it is older than the first few
-  const visible = usable.slice(0, VISIBLE_JOBS);
-  const selected = usable.find((j) => j.job_id === jobId);
-  if (selected && !visible.includes(selected)) visible.push(selected);
+  const usable = runs;
+  const visible = runs;
 
   return (
     <Card>
       <CardHeader
         icon={KeyRound}
         title="Mapping"
-        description="The mapping the script was anonymized with."
+        description="The mapping the AI's script was anonymized with."
         actions={
           <Segmented
             label="Mapping source"
             value={mode}
             onChange={onMode}
             options={[
-              { value: "job", label: "From my jobs", icon: Clock },
+              { value: "job", label: "This job's mapping", icon: Clock },
               { value: "file", label: "Upload JSON", icon: FileJson },
             ]}
           />
@@ -67,20 +63,20 @@ export function MappingSource({
             hint="The mapping_….json file downloaded after anonymizing"
           />
         ) : usable.length === 0 ? (
-          <EmptyState icon={KeyRound} title="No stored mapping yet" className="py-6">
-            Anonymize a script first, or switch to “Upload JSON”.
+          <EmptyState icon={KeyRound} title="This job has no stored mapping" className="py-6">
+            Anonymize a script in this job first, or switch to “Upload JSON”.
           </EmptyState>
         ) : (
-          <div role="radiogroup" aria-label="Your recent jobs" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          <div role="radiogroup" aria-label="This job's mappings" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {visible.map((j) => {
-              const active = j.job_id === jobId;
+              const active = j.job_id === runId;
               return (
                 <button
                   key={j.job_id}
                   type="button"
                   role="radio"
                   aria-checked={active}
-                  onClick={() => onJob(active ? "" : j.job_id)}
+                  onClick={() => onRun(j.job_id)}
                   className={cn(
                     "group flex items-start gap-3 rounded-lg border p-3 text-left transition-colors",
                     active
@@ -108,12 +104,6 @@ export function MappingSource({
               );
             })}
           </div>
-        )}
-        {mode === "job" && usable.length > VISIBLE_JOBS && (
-          <Link href="/history" className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-accent hover:text-accent-strong">
-            <HistoryIcon className="size-3.5" aria-hidden />
-            Older jobs are in History
-          </Link>
         )}
       </div>
     </Card>

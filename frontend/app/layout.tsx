@@ -6,7 +6,7 @@ import "./globals.css";
 
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { NonceProvider } from "@/components/nonce";
 import { SessionProvider } from "@/components/SessionProvider";
 import { AppShell } from "@/components/shell/app-shell";
@@ -29,7 +29,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <NonceProvider nonce={nonce}>
           <SessionProvider>
             <ToastProvider>
-              <AppShell>{children}</AppShell>
+              <Suspense>
+                <AppShell>{children}</AppShell>
+              </Suspense>
             </ToastProvider>
           </SessionProvider>
         </NonceProvider>

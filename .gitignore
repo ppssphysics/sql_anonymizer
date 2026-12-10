@@ -19,3 +19,4 @@ mapping_*.json
 samples/anonymized_*.sql
 samples/restored_*.sql
 backend/sqlanon-dev.sqlite3*
+backups/

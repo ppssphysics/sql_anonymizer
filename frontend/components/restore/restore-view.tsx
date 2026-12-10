@@ -2,9 +2,11 @@
 
 import { Bot, Download, Eraser, RotateCcw, ScanSearch, Upload } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { api, downloads, type DeanonymizeResponse, type JobSummary } from "@/lib/api";
+import { api, downloads, workItems, type DeanonymizeResponse, type WorkItemDetail } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { count } from "@/lib/format";
+import { JobBanner } from "../jobs/job-banner";
+import { JobPicker } from "../jobs/job-picker";
 import { PageHeader } from "../shell/page-header";
 import { WorkflowSteps } from "../shell/workflow-steps";
 import { SqlEditor, type EditorMark, type SqlEditorHandle } from "../sql/sql-editor";
@@ -21,11 +23,26 @@ import { ReportPanel } from "./report-panel";
 
 const EDITOR_HEIGHT = "h-[clamp(300px,52vh,560px)]";
 
-export function RestoreView({ initialJob = "" }: { initialJob?: string }) {
+const DESCRIPTION =
+  "Paste the optimized SQL your AI returned. Placeholders are replaced by the original names and values, and anything suspicious is reported.";
+
+export function RestoreView({ jobId = "" }: { jobId?: string }) {
+  if (!jobId) {
+    return (
+      <>
+        <PageHeader title="Restore the real names" description={DESCRIPTION} aside={<WorkflowSteps current={3} />} />
+        <JobPicker step="restore" />
+      </>
+    );
+  }
+  return <RestoreWorkspace jobId={jobId} />;
+}
+
+function RestoreWorkspace({ jobId }: { jobId: string }) {
   const toast = useToast();
-  const [jobs, setJobs] = useState<JobSummary[]>([]);
+  const [job, setJob] = useState<WorkItemDetail | null>(null);
   const [mode, setMode] = useState<MappingSourceMode>("job");
-  const [jobId, setJobId] = useState(initialJob);
+  const [runId, setRunId] = useState("");
   const [mappingFile, setMappingFile] = useState<File | null>(null);
   const [sql, setSql] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -37,15 +54,15 @@ export function RestoreView({ initialJob = "" }: { initialJob?: string }) {
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    api.jobs("anonymize").then(
-      (l) => {
-        setJobs(l.items);
-        // preselect the most recent job unless one came from History
-        if (!initialJob) setJobId((cur) => cur || (l.items.find((j) => j.has_mapping)?.job_id ?? ""));
-      },
-      () => setJobs([]),
-    );
-  }, [initialJob]);
+    workItems.get(jobId).then((j) => {
+      setJob(j);
+      const latest = j.runs.find((r) => r.kind === "anonymize" && r.has_mapping);
+      if (latest) setRunId((cur) => cur || latest.job_id);
+      else setMode("file"); // nothing stored in this job: upload the JSON
+    }, setError);
+  }, [jobId]);
+
+  const mappingRuns = (job?.runs ?? []).filter((r) => r.kind === "anonymize" && r.has_mapping);
 
   function takeFile(f: File | null) {
     setFile(f);
@@ -68,15 +85,16 @@ export function RestoreView({ initialJob = "" }: { initialJob?: string }) {
       setError(new Error("Paste the SQL returned by your AI first."));
       return;
     }
-    if (mode === "job" ? !jobId : !mappingFile) {
-      setError(new Error(mode === "job" ? "Choose the job whose mapping to use." : "Choose the mapping JSON file."));
+    if (mode === "job" ? !runId : !mappingFile) {
+      setError(new Error(mode === "job" ? "This job has no stored mapping: upload the mapping JSON." : "Choose the mapping JSON file."));
       return;
     }
     const form = new FormData();
     if (file) form.append("sql_file", file);
     else form.append("sql", sql);
+    form.append("work_item_id", jobId);
     if (mode === "file" && mappingFile) form.append("mapping_file", mappingFile);
-    else form.append("mapping_job", jobId);
+    else form.append("mapping_job", runId);
 
     setBusy(true);
     setError(null);
@@ -85,6 +103,7 @@ export function RestoreView({ initialJob = "" }: { initialJob?: string }) {
       setResult(res);
       setSql(res.source_text);
       setFile(null);
+      void workItems.get(jobId).then(setJob, () => {});
       toast(
         res.report.near_misses.length
           ? `Restored, but ${res.report.near_misses.length} placeholder(s) need attention`
@@ -116,18 +135,15 @@ export function RestoreView({ initialJob = "" }: { initialJob?: string }) {
 
   return (
     <>
-      <PageHeader
-        title="Restore the real names"
-        description="Paste the optimized SQL your AI returned. Placeholders are replaced by the original names and values, and anything suspicious is reported."
-        aside={<WorkflowSteps current={3} />}
-      />
+      <PageHeader title="Restore the real names" description={DESCRIPTION} aside={<WorkflowSteps current={3} />} />
       <div className="space-y-4">
+        {job && <JobBanner job={job} switchHref="/deanonymize" />}
         <MappingSource
           mode={mode}
           onMode={setMode}
-          jobs={jobs}
-          jobId={jobId}
-          onJob={setJobId}
+          runs={mappingRuns}
+          runId={runId}
+          onRun={setRunId}
           file={mappingFile}
           onFile={setMappingFile}
         />

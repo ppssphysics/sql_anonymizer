@@ -1,17 +1,17 @@
 "use client";
 
 import { Layers, ListPlus, Settings2 } from "lucide-react";
-import type { AppConfig, JobSummary } from "@/lib/api";
+import type { AppConfig } from "@/lib/api";
 import { Dropzone } from "../ui/dropzone";
-import { Select, TextInput } from "../ui/field";
+import { TextInput } from "../ui/field";
 import { Toggle } from "../ui/toggle";
-import { formatJob } from "../jobs/job-label";
 
 export type AnonymizeOptionsState = {
   numbers: boolean;
   aliases: boolean;
   extraAllowlist: string;
-  extendJob: string;
+  /** Continue the job's latest mapping (same placeholders). Only offered when the job has one. */
+  continueMapping: boolean;
   extendFile: File | null;
 };
 
@@ -19,15 +19,15 @@ export function OptionsBar({
   value,
   onChange,
   config,
-  jobs,
+  jobHasMapping,
 }: {
   value: AnonymizeOptionsState;
   onChange: (v: AnonymizeOptionsState) => void;
   config: AppConfig | null;
-  jobs: JobSummary[];
+  jobHasMapping: boolean;
 }) {
   const set = (patch: Partial<AnonymizeOptionsState>) => onChange({ ...value, ...patch });
-  const extendable = jobs.filter((j) => j.has_mapping);
+  const continuing = jobHasMapping && value.continueMapping && !value.extendFile;
   return (
     <details className="group rounded-xl border border-border bg-surface shadow-card [&_summary::-webkit-details-marker]:hidden">
       <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-2.5 text-sm">
@@ -36,7 +36,8 @@ export function OptionsBar({
         <span className="truncate text-xs text-muted">
           {value.numbers ? "Numbers anonymized" : "Numbers kept"} · {value.aliases ? "aliases anonymized" : "aliases kept"}
           {value.extraAllowlist.trim() && " · extra allowlist"}
-          {(value.extendJob || value.extendFile) && " · extending a mapping"}
+          {continuing && " · keeping this job's placeholders"}
+          {value.extendFile && " · extending an uploaded mapping"}
         </span>
         <span className="ml-auto text-xs text-accent group-open:hidden">Show</span>
         <span className="ml-auto hidden text-xs text-accent group-open:inline">Hide</span>
@@ -73,32 +74,29 @@ export function OptionsBar({
           </p>
         </div>
         <div>
-          <label htmlFor="extend_job" className="flex items-center gap-2 text-sm font-medium text-ink">
+          <div className="flex items-center gap-2 text-sm font-medium text-ink">
             <Layers className="size-4 text-muted" aria-hidden />
-            Extend an existing mapping
-          </label>
-          <p className="mt-0.5 text-xs text-muted">The same names get the same placeholders across scripts.</p>
-          <Select
-            id="extend_job"
-            className="mt-1.5"
-            value={value.extendJob}
-            disabled={value.extendFile !== null}
-            onChange={(e) => set({ extendJob: e.target.value })}
-          >
-            <option value="">No, start a new mapping</option>
-            {extendable.map((j) => (
-              <option key={j.job_id} value={j.job_id}>
-                {formatJob(j)}
-              </option>
-            ))}
-          </Select>
-          <div className="mt-2">
+            Placeholders
+          </div>
+          {jobHasMapping ? (
+            <div className="mt-2">
+              <Toggle
+                checked={value.continueMapping}
+                onChange={(continueMapping) => set({ continueMapping })}
+                label="Keep this job's placeholders"
+                description="Names already seen in this job keep their placeholder, so the AI sees consistent names across rounds."
+              />
+            </div>
+          ) : (
+            <p className="mt-0.5 text-xs text-muted">This job has no mapping yet: a new one is created.</p>
+          )}
+          <div className="mt-3">
             <Dropzone
               compact
               accept=".json"
               file={value.extendFile}
-              onFile={(extendFile) => set({ extendFile, extendJob: "" })}
-              label="Upload a mapping JSON"
+              onFile={(extendFile) => set({ extendFile })}
+              label="Extend an uploaded mapping instead"
             />
           </div>
         </div>

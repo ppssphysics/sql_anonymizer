@@ -1,15 +1,18 @@
 "use client";
 
-import { Download, Eraser, FileCode2, MessageSquareText, Sparkles, Upload, Wand2 } from "lucide-react";
+import { Download, Eraser, FileCode2, MessageSquareText, RotateCcw, Sparkles, Upload, Wand2 } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
-import { api, downloads, type AnonymizeResponse, type AppConfig, type JobSummary } from "@/lib/api";
+import { api, downloads, workItems, type AnonymizeResponse, type AppConfig, type WorkItemDetail } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { count } from "@/lib/format";
+import { JobBanner } from "../jobs/job-banner";
+import { JobPicker } from "../jobs/job-picker";
 import { PageHeader } from "../shell/page-header";
 import { WorkflowSteps } from "../shell/workflow-steps";
 import { CATEGORY_LABEL, CATEGORY_ORDER, categoryOfPlaceholder } from "../sql/placeholders";
 import { SqlEditor, type SqlEditorHandle } from "../sql/sql-editor";
-import { Button, ButtonLink } from "../ui/button";
+import { Button, ButtonLink, buttonClasses } from "../ui/button";
 import { Card, CardHeader } from "../ui/card";
 import { Chip, Kbd } from "../ui/chip";
 import { CopyButton } from "../ui/copy-button";
@@ -24,17 +27,32 @@ import { ResultSummary } from "./result-summary";
 
 const EDITOR_HEIGHT = "h-[clamp(320px,58vh,620px)]";
 
-export function AnonymizeView() {
+const DESCRIPTION =
+  "Comments are removed, then every object name, alias, variable and string value is replaced by a placeholder. Paste the result into your AI, then restore the names on the Restore page.";
+
+export function AnonymizeView({ jobId = "" }: { jobId?: string }) {
+  if (!jobId) {
+    return (
+      <>
+        <PageHeader title="Anonymize a script" description={DESCRIPTION} aside={<WorkflowSteps current={1} />} />
+        <JobPicker step="anonymize" />
+      </>
+    );
+  }
+  return <AnonymizeWorkspace jobId={jobId} />;
+}
+
+function AnonymizeWorkspace({ jobId }: { jobId: string }) {
   const toast = useToast();
   const [config, setConfig] = useState<AppConfig | null>(null);
-  const [jobs, setJobs] = useState<JobSummary[]>([]);
+  const [job, setJob] = useState<WorkItemDetail | null>(null);
   const [sql, setSql] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [options, setOptions] = useState<AnonymizeOptionsState>({
     numbers: false,
     aliases: true,
     extraAllowlist: "",
-    extendJob: "",
+    continueMapping: true,
     extendFile: null,
   });
   const [result, setResult] = useState<AnonymizeResponse | null>(null);
@@ -44,7 +62,7 @@ export function AnonymizeView() {
   const input = useRef<SqlEditorHandle>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const refreshJobs = useCallback(() => api.jobs("anonymize").then((l) => setJobs(l.items), () => setJobs([])), []);
+  const refreshJob = useCallback(() => workItems.get(jobId).then(setJob, setError), [jobId]);
 
   useEffect(() => {
     api.config().then(
@@ -54,8 +72,8 @@ export function AnonymizeView() {
       },
       setError,
     );
-    void refreshJobs();
-  }, [refreshJobs]);
+    void refreshJob();
+  }, [refreshJob]);
 
   function takeFile(f: File | null) {
     setFile(f);
@@ -84,8 +102,9 @@ export function AnonymizeView() {
     form.append("anonymize_numbers", String(options.numbers));
     form.append("anonymize_aliases", String(options.aliases));
     if (options.extraAllowlist.trim()) form.append("extra_allowlist", options.extraAllowlist);
+    form.append("work_item_id", jobId);
     if (options.extendFile) form.append("extend_file", options.extendFile);
-    else if (options.extendJob) form.append("extend_job", options.extendJob);
+    else if (job?.has_mapping) form.append("continue_mapping", String(options.continueMapping));
 
     setBusy(true);
     setError(null);
@@ -95,7 +114,7 @@ export function AnonymizeView() {
       setSql(res.source_text); // the server-decoded text, also for uploads
       setFile(null);
       if (res.leak_report.ok) toast("Anonymized: no names left in the output");
-      void refreshJobs();
+      void refreshJob();
     } catch (e) {
       setError(e);
       setResult(null);
@@ -119,14 +138,11 @@ export function AnonymizeView() {
 
   return (
     <>
-      <PageHeader
-        title="Anonymize a script"
-        description="Comments are removed, then every object name, alias, variable and string value is replaced by a placeholder. Paste the result into your AI, then restore the names on the Restore page."
-        aside={<WorkflowSteps current={1} />}
-      />
+      <PageHeader title="Anonymize a script" description={DESCRIPTION} aside={<WorkflowSteps current={1} />} />
 
       <div className="space-y-4">
-        <OptionsBar value={options} onChange={setOptions} config={config} jobs={jobs} />
+        {job && <JobBanner job={job} switchHref="/anonymize" />}
+        <OptionsBar value={options} onChange={setOptions} config={config} jobHasMapping={job?.has_mapping ?? false} />
         <ErrorAlert error={error} onReveal={(l, c) => input.current?.reveal(l, c, 1)} />
 
         <div className="grid gap-4 lg:grid-cols-2">
@@ -279,6 +295,19 @@ export function AnonymizeView() {
         </div>
 
         {result && <ResultSummary result={result} />}
+        {ok && (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-accent/25 bg-accent-soft px-4 py-3 animate-slide-up">
+            <span className="grid size-8 place-items-center rounded-full bg-accent text-sm font-semibold text-white">2</span>
+            <p className="min-w-0 flex-1 text-sm text-accent-strong">
+              <strong>Next:</strong> paste the anonymized SQL into your AI (use “Copy with AI instructions”). When it answers,
+              restore the real names in this job.
+            </p>
+            <Link href={`/deanonymize?job=${encodeURIComponent(jobId)}`} className={buttonClasses("primary")}>
+              <RotateCcw className="size-4" aria-hidden />
+              Restore the AI&apos;s answer
+            </Link>
+          </div>
+        )}
         {result && <MappingPanel result={result} retentionDays={config?.retention_days ?? null} />}
       </div>
     </>

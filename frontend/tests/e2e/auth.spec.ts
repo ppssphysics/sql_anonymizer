@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { guard, logIn, logOut } from "./helpers";
+import { guard, logIn, logOut, newJob } from "./helpers";
 
 test("a logged-out visitor is sent to the login page, then back where they were going", async ({ page }, testInfo) => {
   const g = await guard(page, testInfo);
@@ -28,6 +28,7 @@ test("wrong credentials show one generic message", async ({ page }) => {
 test("after logging out, Back shows nothing from the session", async ({ page }, testInfo) => {
   const g = await guard(page, testInfo);
   await logIn(page);
+  await newJob(page, "Back-button check");
   await page.getByLabel("T-SQL script", { exact: true }).fill("SELECT c.SecretColumn FROM dbo.SecretTable c");
   await page.getByRole("button", { name: "Anonymize", exact: true }).click();
   await expect(page.getByLabel("Anonymized SQL", { exact: true })).toBeVisible();
@@ -56,6 +57,6 @@ test("a temporary password must be changed at first login", async ({ page }, tes
   await page.getByLabel("Repeat the new password").fill(newPassword);
   await page.getByRole("button", { name: "Change password" }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "Anonymize a script" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My List" })).toBeVisible();
   await g.assertClean();
 });

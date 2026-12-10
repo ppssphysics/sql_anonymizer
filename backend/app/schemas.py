@@ -205,8 +205,11 @@ class DeanonymizeResponse(_Model):
 
 # ------------------------------------------------------------------ jobs
 class JobSummary(_Model):
+    """One run (anonymize or restore) inside a work item."""
+
     job_id: str
     kind: Literal["anonymize", "restore"]
+    work_item_id: str | None
     created_at: datetime
     expires_at: datetime
     label: str
@@ -277,3 +280,54 @@ class TemporaryPassword(_Model):
 
     user: AdminUserOut
     temporary_password: str
+
+
+# ------------------------------------------------------------------ work items ("jobs" in the UI)
+Purpose = Literal["optimization", "data_modeling", "debugging", "review", "documentation", "migration", "other"]
+WorkItemStatus = Literal["draft", "anonymized", "blocked", "restored", "needs_review", "expired"]
+
+
+class WorkItemIn(_Model):
+    title: str = Field(min_length=1, max_length=200)
+    purpose: Purpose
+    reference: str | None = Field(default=None, max_length=100)
+    target: str | None = Field(default=None, max_length=200)
+    notes: str | None = Field(default=None, max_length=5000)
+
+
+class WorkItemPatch(_Model):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    purpose: Purpose | None = None
+    reference: str | None = Field(default=None, max_length=100)
+    target: str | None = Field(default=None, max_length=200)
+    notes: str | None = Field(default=None, max_length=5000)
+
+
+class WorkItemSummary(_Model):
+    id: str
+    title: str | None  # null: untitled (created before work items existed) or expired
+    purpose: Purpose
+    reference: str | None
+    target: str | None
+    created_at: datetime
+    updated_at: datetime
+    expires_at: datetime
+    status: WorkItemStatus
+    anonymize_runs: int
+    restore_runs: int
+    placeholders: int | None
+    has_mapping: bool
+    latest_anonymize: JobSummary | None
+    latest_restore: JobSummary | None
+
+
+class WorkItemList(_Model):
+    items: list[WorkItemSummary]
+    page: int
+    pages: int
+    total: int
+
+
+class WorkItemDetail(WorkItemSummary):
+    notes: str | None
+    runs: list[JobSummary]  # newest first

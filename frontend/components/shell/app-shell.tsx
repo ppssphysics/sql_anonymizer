@@ -1,8 +1,8 @@
 "use client";
 
-import { History, Lock, RotateCcw, ScrollText, Users, VenetianMask, Wand2, type LucideIcon } from "lucide-react";
+import { ListTodo, Lock, RotateCcw, ScrollText, Users, VenetianMask, Wand2, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { useSession } from "../SessionProvider";
@@ -12,16 +12,21 @@ import { UserMenu } from "./user-menu";
 type NavItem = { href: string; label: string; icon: LucideIcon; admin?: boolean };
 
 const NAV: NavItem[] = [
-  { href: "/", label: "Anonymize", icon: Wand2 },
+  { href: "/", label: "My List", icon: ListTodo },
+  { href: "/anonymize", label: "Anonymize", icon: Wand2 },
   { href: "/deanonymize", label: "Restore", icon: RotateCcw },
-  { href: "/history", label: "History", icon: History },
   { href: "/admin/users", label: "Users", icon: Users, admin: true },
   { href: "/admin/audit", label: "Audit log", icon: ScrollText, admin: true },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
+  const params = useSearchParams();
   const { session } = useSession();
+  // Anonymize <-> Restore keep the job you are working in.
+  const job = (path === "/anonymize" || path === "/deanonymize") && params.get("job");
+  const withJob = (href: string) =>
+    job && (href === "/anonymize" || href === "/deanonymize") ? `${href}?job=${encodeURIComponent(job)}` : href;
   const user = session?.authenticated ? session.user : null;
   const ready = user !== null && !user.must_change_password;
   const bare = path === "/login";
@@ -40,12 +45,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             {ready && (
               <nav aria-label="Main" className="flex items-center gap-1">
                 {NAV.filter((n) => !n.admin || user.role === "admin").map((n) => {
-                  const active = n.href === "/" ? path === "/" : path.startsWith(n.href);
+                  const active = n.href === "/" ? path === "/" || path.startsWith("/jobs/") : path.startsWith(n.href);
                   const Icon = n.icon;
                   return (
                     <Link
                       key={n.href}
-                      href={n.href}
+                      href={withJob(n.href)}
                       aria-current={active ? "page" : undefined}
                       className={cn(
                         "inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",

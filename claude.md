@@ -221,7 +221,8 @@ The AI will restructure the script, so expect new aliases, new CTEs, new temp ta
 
 ### Server-side storage (PostgreSQL)
 
-- Every anonymization and restore is a row in `jobs`, owned by the user who ran it; users only ever see their own jobs.
+- **Naming:** what the UI calls a *job* is a row of `work_items` (title, reason, reference, target, notes; the first four free-text fields encrypted). Each anonymization or restore inside it is a *run*: a row of the historical `jobs` table, linked by `jobs.work_item_id`. Download URLs (`/api/jobs/{id}/...`) take run ids; `/api/work-items` manages jobs.
+- Every job and run is owned by the user who created it; users only ever see their own.
 - The mapping and the anonymized SQL are stored **encrypted** (Fernet/MultiFernet, key `DATA_ENCRYPTION_KEY`, not in the database), and only if `STORE_MAPPINGS=true`. The job label (first line of the script) is encrypted too.
 - The **original SQL is never stored**. The **restored SQL is never stored in the database**: it is kept in the API's memory for one hour so the download button works.
 - Encrypted blobs are deleted after `JOB_RETENTION_DAYS`; metadata rows and audit events stay.
@@ -238,9 +239,15 @@ The AI will restructure the script, so expect new aliases, new CTEs, new temp ta
 
 ## 9. UI (Next.js)
 
-Every page requires a login (local accounts; an admin creates users with `python -m app.cli create-user`). Top bar: username, **1. Anonymize**, **2. De-anonymize**, History, Admin (admins only), Log out.
+Every page requires a login (local accounts, managed by admins on the Users page or with `python -m app.cli`). Top bar: **My List** (the landing page), **Anonymize**, **Restore**, and for admins **Users** and **Audit log**; account menu with Change password and Log out.
 
-### `/` Anonymize
+### `/` My List
+
+- The user's jobs: title, reference, reason, target, status (Draft, Anonymized, Blocked, Restored, Needs review, Expired), runs, last activity, retention, and a next-step button. Search over the (decrypted) details and a reason filter.
+- **New job** asks for the details first (title required) and the first step, then opens Anonymize or Restore for that job. `/jobs/{id}` shows a job: details (editable), runs with their downloads, delete.
+- Anonymize and Restore always work inside a job (a job picker appears without `?job=`). Re-anonymizing in a job keeps its placeholders by default.
+
+### `/anonymize` Anonymize
 
 - Input: a large collapsible textarea **or** a file upload (`.sql`, `.txt`), previewed in the box on selection; the server-decoded text and the detected encoding are shown after submit. The input collapses (showing its line count) once a result is displayed.
 - Options (collapsed by default): anonymize numbers, anonymize aliases, extra allowlist entries, "extend an existing mapping" (JSON upload, or pick one of the user's jobs).
@@ -255,9 +262,10 @@ Every page requires a login (local accounts; an admin creates users with `python
 - Input: the AI's SQL (paste or upload). Mapping source: a dropdown of the user's jobs **or** a JSON upload.
 - Result: the restored SQL with **Copy** and **Download .sql**, and the §6.7 report with near-miss warnings at the top.
 
-### `/history`, `/admin/audit`
+### `/admin/users`, `/admin/audit` (admins only)
 
-- History: the user's own jobs. Admin audit: events with filters; metadata only, never decrypted content.
+- Users: create accounts (temporary password shown once), reset passwords, disable/enable/unlock, change roles; admins cannot disable or demote themselves.
+- Audit log: events with filters; metadata only, never decrypted content.
 
 ### "Copy with AI instructions" (`backend/sqlanon/prompt.py`)
 

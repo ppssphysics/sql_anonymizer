@@ -27,12 +27,13 @@ ACTIONS = (
     "anonymize", "anonymize_rejected", "leak_blocked", "deanonymize",
     "download_anonymized", "download_mapping", "download_restored", "mapping_uploaded",
     "job_expired", "user_created", "user_disabled", "user_enabled", "password_reset", "role_changed",
+    "job_created", "job_updated", "job_deleted",
 )
 OUTCOMES = ("ok", "denied", "error")
 
 # String values are accepted only under these keys, and only if they look like a code.
 # "admin" holds the username of the administrator who acted (an existing account name).
-_STRING_KEYS = frozenset({"error_code", "encoding", "source", "mapping_source", "role", "by", "purpose", "admin"})
+_STRING_KEYS = frozenset({"error_code", "encoding", "source", "mapping_source", "role", "by", "purpose", "admin", "work_item"})
 _CODE_RE = re.compile(r"^[A-Za-z0-9_.()\- ]{0,40}$")
 
 

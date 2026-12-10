@@ -3,20 +3,25 @@ import userEvent from "@testing-library/user-event";
 import { AnonymizeView } from "@/components/anonymize/anonymize-view";
 import { ToastProvider } from "@/components/ui/toast";
 import { editorValue, typeInEditor } from "./editor-helpers";
-import { anonymizeResponse, CONFIG, job, mockFetch, SESSION } from "./fixtures";
+import { anonymizeResponse, CONFIG, job, mockFetch, SESSION, workItem, workItemDetail } from "./fixtures";
 
-const JOBS = { items: [job("job-1", "SELECT a FROM t")], page: 1, pages: 1 };
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
-function setup(post: () => { status?: number; body: unknown }) {
+const DRAFT = workItemDetail("w-1", "Month-end report");
+const WITH_MAPPING = workItemDetail("w-1", "Month-end report", {
+  status: "anonymized", has_mapping: true, anonymize_runs: 1, runs: [job("run-1", "SELECT a FROM t")],
+});
+
+function setup(post: () => { status?: number; body: unknown }, detail: unknown = DRAFT) {
   const calls = mockFetch({
     "GET /api/config": () => ({ body: CONFIG }),
-    "GET /api/jobs": () => ({ body: JOBS }),
+    "GET /api/work-items/w-1": () => ({ body: detail }),
     "GET /api/session": () => ({ body: SESSION }),
     "POST /api/anonymize": post,
   });
   render(
     <ToastProvider>
-      <AnonymizeView />
+      <AnonymizeView jobId="w-1" />
     </ToastProvider>,
   );
   return calls;
@@ -39,6 +44,11 @@ describe("AnonymizeView", () => {
     expect(form.get("anonymize_numbers")).toBe("false");
     expect(form.get("anonymize_aliases")).toBe("true");
     expect(post.init!.cache).toBe("no-store");
+    expect(form.get("work_item_id")).toBe("w-1");
+    expect(form.get("continue_mapping")).toBeNull(); // the job had no mapping yet
+    // the job banner and the next step
+    expect(screen.getAllByText("Month-end report").length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: /Restore the AI's answer/ })).toHaveAttribute("href", "/deanonymize?job=w-1");
     expect(screen.getByRole("link", { name: ".sql" })).toHaveAttribute(
       "href",
       "/api/jobs/11111111-2222-3333-4444-555555555555/anonymized.sql",
@@ -113,20 +123,41 @@ describe("AnonymizeView", () => {
     expect(form.get("sql_file")).toBeNull();
   });
 
-  it("sends the options and the mapping to extend", async () => {
-    const calls = setup(() => ({ body: anonymizeResponse() }));
+  it("sends the options, and keeps the job's placeholders unless told otherwise", async () => {
+    const calls = setup(() => ({ body: anonymizeResponse() }), WITH_MAPPING);
+    await screen.findByText("Month-end report");
     await userEvent.click(screen.getByText("Options"));
     await userEvent.click(screen.getByRole("switch", { name: "Anonymize numeric literals" }));
     await userEvent.type(screen.getByLabelText("Extra allowlist"), "Common");
-    await waitFor(() => expect(screen.getByRole("option", { name: /SELECT a FROM t/ })).toBeInTheDocument());
-    await userEvent.selectOptions(screen.getByLabelText("Extend an existing mapping"), "job-1");
+    expect(screen.getByRole("switch", { name: "Keep this job's placeholders" })).toHaveAttribute("aria-checked", "true");
     typeInEditor("T-SQL script", "SELECT 1");
     await userEvent.click(screen.getByRole("button", { name: "Anonymize" }));
     await screen.findByText("Leak check passed");
-    const form = calls.find((c) => c.key === "POST /api/anonymize")!.init!.body as FormData;
+    let form = calls.filter((c) => c.key === "POST /api/anonymize").at(-1)!.init!.body as FormData;
     expect(form.get("anonymize_numbers")).toBe("true");
     expect(form.get("extra_allowlist")).toBe("Common");
-    expect(form.get("extend_job")).toBe("job-1");
+    expect(form.get("continue_mapping")).toBe("true");
+
+    await userEvent.click(screen.getByRole("switch", { name: "Keep this job's placeholders" }));
+    await userEvent.click(screen.getByRole("button", { name: "Anonymize" }));
+    await waitFor(() => expect(calls.filter((c) => c.key === "POST /api/anonymize")).toHaveLength(2));
+    form = calls.filter((c) => c.key === "POST /api/anonymize").at(-1)!.init!.body as FormData;
+    expect(form.get("continue_mapping")).toBe("false");
+  });
+
+  it("asks which job first when none is selected", async () => {
+    mockFetch({
+      "GET /api/work-items": () => ({ body: { items: [workItem("w-1", "Month-end report"), workItem("w-2", null)], page: 1, pages: 1, total: 2 } }),
+    });
+    render(
+      <ToastProvider>
+        <AnonymizeView />
+      </ToastProvider>,
+    );
+    expect(await screen.findByText("Which job is this for?")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Month-end report/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Untitled job/ })).toBeInTheDocument();
+    expect(screen.queryByLabelText("T-SQL script")).toBeNull();
   });
 
   it("never writes SQL to browser storage or the console", async () => {

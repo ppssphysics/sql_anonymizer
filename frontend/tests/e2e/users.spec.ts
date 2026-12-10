@@ -33,14 +33,14 @@ test("an admin creates an account; the person logs in, changes the password; the
   await person.getByLabel("New password", { exact: true }).fill(own);
   await person.getByLabel("Repeat the new password").fill(own);
   await person.getByRole("button", { name: "Change password" }).click();
-  await expect(person.getByRole("heading", { name: "Anonymize a script" })).toBeVisible();
+  await expect(person.getByRole("heading", { name: "My List" })).toBeVisible();
 
   // The admin disables the account: the person's open session stops working
   await admin.reload();
   await row.getByRole("button", { name: "Disable" }).click();
   await admin.getByRole("button", { name: "Disable account" }).click();
   await expect(row).toContainText("Disabled");
-  await person.getByRole("link", { name: "History" }).click();
+  await person.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Anonymize" }).click();
   await expect(person).toHaveURL(/\/login/);
 
   // and the audit log says who did it

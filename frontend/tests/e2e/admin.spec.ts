@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { guard, logIn } from "./helpers";
+import { guard, logIn, newJob } from "./helpers";
 
 test("an admin can tell who anonymized what, when, and whether the mapping was downloaded", async ({ browser }, testInfo) => {
   const baseURL = testInfo.project.use.baseURL!;
@@ -7,6 +7,7 @@ test("an admin can tell who anonymized what, when, and whether the mapping was d
   const userCtx = await browser.newContext({ baseURL });
   const user = await userCtx.newPage();
   await logIn(user);
+  await newJob(user, "Audit probe job");
   await user.getByLabel("T-SQL script", { exact: true }).fill("SELECT p.AuditProbeColumn FROM dbo.AuditProbeTable p");
   await user.getByRole("button", { name: "Anonymize", exact: true }).click();
   await expect(user.getByText("Leak check passed")).toBeVisible();

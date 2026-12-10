@@ -115,6 +115,38 @@ export async function changePassword(currentPassword: string, newPassword: strin
   csrfToken = null; // the server issued a fresh session
 }
 
+export type WorkItem = Schemas["WorkItemSummary"];
+export type WorkItemDetail = Schemas["WorkItemDetail"];
+export type WorkItemIn = Schemas["WorkItemIn"];
+export type WorkItemPatch = Schemas["WorkItemPatch"];
+export type Purpose = WorkItemIn["purpose"];
+export type WorkItemStatus = WorkItem["status"];
+
+/** DELETE with the session's CSRF token. */
+export async function apiDelete(path: string): Promise<void> {
+  const res = await fetch(path, {
+    method: "DELETE",
+    headers: { "X-CSRF-Token": await token() },
+    cache: "no-store",
+    credentials: "same-origin",
+  });
+  if (res.status !== 204) await parse<unknown>(res);
+}
+
+/** The user's jobs ("work items" in the API). */
+export const workItems = {
+  list: (opts: { q?: string; purpose?: Purpose | ""; page?: number } = {}) => {
+    const q = new URLSearchParams({ page: String(opts.page ?? 1) });
+    if (opts.q?.trim()) q.set("q", opts.q.trim());
+    if (opts.purpose) q.set("purpose", opts.purpose);
+    return apiGet<Schemas["WorkItemList"]>(`/api/work-items?${q}`);
+  },
+  get: (id: string) => apiGet<WorkItemDetail>(`/api/work-items/${encodeURIComponent(id)}`),
+  create: (body: WorkItemIn) => apiPost<WorkItemDetail>("/api/work-items", body),
+  update: (id: string, patch: WorkItemPatch) => apiPatch<WorkItemDetail>(`/api/work-items/${encodeURIComponent(id)}`, patch),
+  remove: (id: string) => apiDelete(`/api/work-items/${encodeURIComponent(id)}`),
+};
+
 export type AdminUser = Schemas["AdminUserOut"];
 export type TemporaryPassword = Schemas["TemporaryPassword"];
 

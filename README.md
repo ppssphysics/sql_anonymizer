@@ -3,7 +3,10 @@
 Send T-SQL scripts to an external AI for optimization **without exposing real object
 names or data values**.
 
-It runs as a small web application: log in, then
+It runs as a small web application. You log in on **My List**, your jobs. **New job** asks for
+a title, the reason (code optimisation, data modelling, debugging, ...), a reference, the target
+database/server and notes, then takes you through the steps; everything stays together in the
+job:
 
 1. **Anonymize**: paste or upload a script. Comments are removed, then every table, column,
    alias, variable, temp table and string literal is replaced by a placeholder
@@ -104,16 +107,19 @@ wrong passwords an account is locked for `LOGIN_LOCK_MINUTES`.
 
 | Data | Where | Retention |
 |---|---|---|
+| Job details (title, reference, target, notes) | PostgreSQL, **encrypted** | `JOB_RETENTION_DAYS` after the job's last activity, or until the user deletes the job |
 | Original SQL you submit, SQL the AI returns | Nowhere (processed in memory) | — |
 | Restored SQL | API memory only | 1 hour |
-| Mapping, anonymized SQL, first line of the script | PostgreSQL, **encrypted** with `DATA_ENCRYPTION_KEY` | `JOB_RETENTION_DAYS` (30) |
+| Mapping, anonymized SQL, first line of the script | PostgreSQL, **encrypted** with `DATA_ENCRYPTION_KEY` | `JOB_RETENTION_DAYS` (30) after the run |
 | Job metadata (sizes, counts, options, hashes) | PostgreSQL | Kept |
 | Audit events (who, what, when, IP, outcome, counts) | PostgreSQL, append-only (a trigger rejects updates and deletes) | Kept |
 
 Admins see the audit log at **Admin** in the top bar. It holds metadata only: no SQL, names,
 values or mappings. Nobody, admins included, can open another user's jobs. Set
-`STORE_MAPPINGS=false` to keep only metadata in the database; mappings then live in the API's
-memory and are lost on restart (users should download the JSON mapping).
+`STORE_MAPPINGS=false` to keep mappings and SQL out of the database; they then live in the API's
+memory and are lost on restart (users should download the JSON mapping). Job details are still
+stored, encrypted. Users can delete a job at any time: its details and stored content are erased
+immediately; the audit log keeps a record that it existed.
 
 ### The encryption key
 
@@ -191,7 +197,7 @@ builds). After changing an API response model, regenerate the frontend's types w
 | `SECRET_KEY` | (required) | Signs session cookies. At least 32 characters in production. |
 | `POSTGRES_PASSWORD` | (required, Compose) | Database password; Compose builds `DATABASE_URL` from it. |
 | `DATABASE_URL` | (required in production) | e.g. `postgresql+psycopg://user:pass@db:5432/sqlanon` |
-| `DATA_ENCRYPTION_KEY` | (required if `STORE_MAPPINGS`) | Fernet key(s), comma-separated for rotation |
+| `DATA_ENCRYPTION_KEY` | (required) | Fernet key(s), comma-separated for rotation. Encrypts job details, mappings and SQL. |
 | `STORE_MAPPINGS` | `true` | Store encrypted mappings and anonymized SQL (`false`: metadata only) |
 | `JOB_RETENTION_DAYS` | `30` | After this, stored content is deleted (metadata kept) |
 | `SQLANON_ENV` | `production` | `development` relaxes the checks above, for local work only |

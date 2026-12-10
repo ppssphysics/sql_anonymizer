@@ -132,22 +132,21 @@ class Config:
                     "postgresql+psycopg://USER:PASSWORD@db:5432/sqlanon"
                 )
             self.DATABASE_URL = "sqlite+pysqlite:///./sqlanon-dev.sqlite3"
-        if self.STORE_MAPPINGS:
-            from .crypto import CryptoError, validate_keys
+        # Always required: job details (titles, references, targets, notes) are stored encrypted.
+        # STORE_MAPPINGS only decides whether mappings and anonymized SQL are stored too.
+        from .crypto import CryptoError, validate_keys
 
-            if not self.DATA_ENCRYPTION_KEY:
-                if not self.is_development:
-                    raise ConfigError(
-                        "DATA_ENCRYPTION_KEY is not set and STORE_MAPPINGS is true. Refusing to "
-                        "start in production mode. Generate a key with: python -c \"from "
-                        "cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\" "
-                        "or set STORE_MAPPINGS=false to store metadata only."
-                    )
-                from cryptography.fernet import Fernet
+        if not self.DATA_ENCRYPTION_KEY:
+            if not self.is_development:
+                raise ConfigError(
+                    "DATA_ENCRYPTION_KEY is not set. Refusing to start in production mode. Generate "
+                    "a key with: openssl rand -base64 32 | tr '+/' '-_'"
+                )
+            from cryptography.fernet import Fernet
 
-                # dev only: stored mappings become unreadable after a restart
-                self.DATA_ENCRYPTION_KEY = Fernet.generate_key().decode()
-            try:
-                validate_keys(self.DATA_ENCRYPTION_KEY)
-            except CryptoError as exc:
-                raise ConfigError(str(exc)) from None
+            # dev only: stored content becomes unreadable after a restart
+            self.DATA_ENCRYPTION_KEY = Fernet.generate_key().decode()
+        try:
+            validate_keys(self.DATA_ENCRYPTION_KEY)
+        except CryptoError as exc:
+            raise ConfigError(str(exc)) from None

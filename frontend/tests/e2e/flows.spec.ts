@@ -1,15 +1,17 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { editorText, guard, logIn } from "./helpers";
+import { editorText, guard, logIn, newJob } from "./helpers";
 
 const SAMPLE = fileURLToPath(new URL("../../../samples/test_script.sql", import.meta.url));
 
 test("anonymize an uploaded script, download the mapping, restore an edited AI answer", async ({ page }, testInfo) => {
   const g = await guard(page, testInfo);
   await logIn(page);
-  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "My List" })).toBeVisible(); // the landing page
+  await newJob(page, "Monthly revenue procedure", { reference: "INC-E2E", target: "SalesDB on PRD-SQL01" });
   await expect(page.getByRole("heading", { name: "Anonymize a script" })).toBeVisible();
+  await expect(page.getByText("Monthly revenue procedure")).toBeVisible(); // job banner
 
   await page.setInputFiles("#sql_file", SAMPLE);
   await expect.poll(() => editorText(page, "T-SQL script")).toContain("usp_MonthlyRevenue"); // preview
@@ -36,9 +38,9 @@ test("anonymize an uploaded script, download the mapping, restore an edited AI a
 
   // The "AI" adds a comment and mangles one placeholder.
   const aiAnswer = anonymized.replace("CREATE OR ALTER", "-- optimized\nCREATE OR ALTER").replace("col_0008,", "col_008,");
-  await page.getByRole("link", { name: "Restore", exact: true }).click();
+  await page.getByRole("link", { name: "Restore the AI's answer" }).click(); // next step, same job
   await expect(page.getByRole("heading", { name: "Restore the real names" })).toBeVisible();
-  // the job just anonymized is preselected
+  // the job's mapping is preselected
   await expect(page.getByRole("radio", { name: /CREATE OR ALTER PROCEDURE/ }).first()).toHaveAttribute("aria-checked", "true");
   await page.getByLabel("SQL returned by the AI", { exact: true }).fill(aiAnswer);
   await page.getByRole("button", { name: "Restore names" }).click();
@@ -55,13 +57,21 @@ test("anonymize an uploaded script, download the mapping, restore an edited AI a
   expect(restored).toContain("OPTION (RECOMPILE);\nEND;");
   expect(restored.startsWith(await editorText(page, "Restored SQL"))).toBe(true);
 
+  // My List shows the job with its details and status
+  await page.getByRole("link", { name: "My List" }).click();
+  const row = page.locator("table.jobs tr", { hasText: "Monthly revenue procedure" }).first();
+  await expect(row).toContainText("INC-E2E");
+  await expect(row).toContainText("SalesDB on PRD-SQL01");
+  await expect(row).toContainText("Needs review");
+  await expect(row).toContainText("1 restore");
+
   await g.assertClean();
 });
 
 test("a UTF-16 file is decoded by the server and shown in the script editor", async ({ page }, testInfo) => {
   const g = await guard(page, testInfo);
   await logIn(page);
-  await page.goto("/");
+  await newJob(page, "UTF-16 upload");
   const buffer = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("SELECT Größe FROM dbo.Lager\r\n", "utf16le")]);
   await page.setInputFiles("#sql_file", { name: "u16.sql", mimeType: "application/sql", buffer });
   await page.getByRole("button", { name: "Anonymize", exact: true }).click();
@@ -73,7 +83,7 @@ test("a UTF-16 file is decoded by the server and shown in the script editor", as
 test("an oversized upload gets a clear error", async ({ page }, testInfo) => {
   const g = await guard(page, testInfo);
   await logIn(page);
-  await page.goto("/");
+  await newJob(page, "Oversized upload");
   const buffer = Buffer.alloc(11 * 1024 * 1024, "x");
   await page.setInputFiles("#sql_file", { name: "huge.sql", mimeType: "application/sql", buffer });
   await page.getByRole("button", { name: "Anonymize", exact: true }).click();
@@ -85,7 +95,7 @@ test("copy with AI instructions puts the prompt and the SQL on the clipboard", a
   const g = await guard(page, testInfo);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await logIn(page);
-  await page.goto("/");
+  await newJob(page, "Clipboard");
   await page.getByLabel("T-SQL script", { exact: true }).fill("SELECT o.Total FROM dbo.Orders o WHERE o.Region = 'EMEA'");
   await page.keyboard.press("ControlOrMeta+Enter"); // keyboard shortcut
   await expect(page.getByText("Leak check passed")).toBeVisible();

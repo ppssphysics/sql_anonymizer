@@ -12,7 +12,7 @@ from datetime import datetime
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
-from .db import AuditEvent, Job, User
+from .db import AuditEvent, Job, User, WorkItem
 
 
 class UserRepository:
@@ -104,3 +104,51 @@ class AuditRepository:
             stmt.order_by(AuditEvent.ts.desc(), AuditEvent.id.desc()).offset((page - 1) * page_size).limit(page_size)
         ).all()
         return [(e, u) for e, u in rows], total
+
+
+class WorkItemRepository:
+    """Work items ("jobs" in the UI) of one user. Deleted items are invisible."""
+
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def add(self, item: WorkItem) -> WorkItem:
+        self.db.add(item)
+        self.db.flush()
+        return item
+
+    def get(self, user_id: uuid.UUID, item_id: uuid.UUID) -> WorkItem | None:
+        return self.db.scalar(
+            select(WorkItem).where(WorkItem.id == item_id, WorkItem.user_id == user_id, WorkItem.deleted_at.is_(None))
+        )
+
+    def list(self, user_id: uuid.UUID) -> list[WorkItem]:
+        return list(self.db.scalars(
+            select(WorkItem).where(WorkItem.user_id == user_id, WorkItem.deleted_at.is_(None))
+            .order_by(WorkItem.updated_at.desc(), WorkItem.id)
+        ).all())
+
+    def runs(self, item_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[Job]]:
+        """Runs per item, oldest first."""
+        out: dict[uuid.UUID, list[Job]] = {i: [] for i in item_ids}
+        if item_ids:
+            for run in self.db.scalars(
+                select(Job).where(Job.work_item_id.in_(item_ids)).order_by(Job.created_at, Job.id)
+            ):
+                out[run.work_item_id].append(run)  # type: ignore[index]
+        return out
+
+    def purge_expired(self, now: datetime) -> list[tuple[uuid.UUID, uuid.UUID]]:
+        """Delete the encrypted details of expired items. Returns (item_id, owner_id) pairs."""
+        stmt = select(WorkItem.id, WorkItem.user_id).where(
+            WorkItem.expires_at <= now,
+            or_(WorkItem.title_enc.is_not(None), WorkItem.reference_enc.is_not(None),
+                WorkItem.target_enc.is_not(None), WorkItem.notes_enc.is_not(None)),
+        )
+        pairs = [(i, u) for i, u in self.db.execute(stmt).all()]
+        if pairs:
+            self.db.execute(
+                update(WorkItem).where(WorkItem.id.in_([p[0] for p in pairs]))
+                .values(title_enc=None, reference_enc=None, target_enc=None, notes_enc=None)
+            )
+        return pairs

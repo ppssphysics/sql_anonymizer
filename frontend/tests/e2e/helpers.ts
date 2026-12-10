@@ -58,3 +58,16 @@ export async function logOut(page: Page) {
   await page.getByRole("button", { name: /Account menu/ }).click();
   await page.getByRole("menuitem", { name: "Log out" }).click();
 }
+
+/** Create a job from My List; lands on its first step (Anonymize by default). */
+export async function newJob(page: Page, title: string, opts: { reference?: string; target?: string; restoreFirst?: boolean } = {}) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New job" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Title").fill(title);
+  if (opts.reference) await dialog.getByLabel("Reference").fill(opts.reference);
+  if (opts.target) await dialog.getByLabel("Target database / server").fill(opts.target);
+  if (opts.restoreFirst) await dialog.getByRole("radio", { name: /Restore an AI answer/ }).click();
+  await dialog.getByRole("button", { name: opts.restoreFirst ? "Create and restore" : "Create and anonymize" }).click();
+  await page.waitForURL(opts.restoreFirst ? /\/deanonymize\?job=/ : /\/anonymize\?job=/);
+}
