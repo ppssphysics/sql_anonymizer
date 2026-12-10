@@ -1,6 +1,6 @@
 "use client";
 
-import { History, Lock, RotateCcw, ScrollText, VenetianMask, Wand2, type LucideIcon } from "lucide-react";
+import { History, Lock, RotateCcw, ScrollText, Users, VenetianMask, Wand2, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
@@ -15,6 +15,7 @@ const NAV: NavItem[] = [
   { href: "/", label: "Anonymize", icon: Wand2 },
   { href: "/deanonymize", label: "Restore", icon: RotateCcw },
   { href: "/history", label: "History", icon: History },
+  { href: "/admin/users", label: "Users", icon: Users, admin: true },
   { href: "/admin/audit", label: "Audit log", icon: ScrollText, admin: true },
 ];
 

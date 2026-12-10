@@ -2,7 +2,7 @@ import { Loader2, type LucideIcon } from "lucide-react";
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "danger-ghost";
 export type ButtonSize = "sm" | "md" | "lg";
 
 const VARIANTS: Record<ButtonVariant, string> = {
@@ -10,6 +10,7 @@ const VARIANTS: Record<ButtonVariant, string> = {
   secondary: "bg-surface text-ink border-border-input hover:bg-surface-muted hover:border-faint shadow-card",
   ghost: "bg-transparent text-muted border-transparent hover:bg-surface-sunken hover:text-ink",
   danger: "bg-danger text-white border-danger hover:bg-danger-text",
+  "danger-ghost": "bg-transparent text-danger border-transparent hover:bg-danger-bg hover:text-danger-text",
 };
 const SIZES: Record<ButtonSize, string> = {
   sm: "h-8 px-2.5 text-xs gap-1.5 rounded-md",

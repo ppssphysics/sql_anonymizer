@@ -12,6 +12,7 @@ import {
   ScrollText,
   Search,
   ShieldAlert,
+  ShieldCheck,
   Timer,
   UserCheck,
   UserPlus,
@@ -53,6 +54,7 @@ const ACTION_META: Record<string, { label: string; icon: LucideIcon }> = {
   user_disabled: { label: "Account disabled", icon: UserX },
   user_enabled: { label: "Account enabled", icon: UserCheck },
   password_reset: { label: "Password reset", icon: KeyRound },
+  role_changed: { label: "Role changed", icon: ShieldCheck },
 };
 
 const OUTCOME_TONE: Record<string, Tone> = { ok: "ok", denied: "danger", error: "warn" };

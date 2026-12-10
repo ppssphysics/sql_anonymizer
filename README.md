@@ -81,7 +81,14 @@ address there, and rebuild: `docker compose up --build -d gateway`.
 
 ### Accounts
 
-There is no self-registration. Administrators manage accounts with the CLI:
+There is no self-registration. Administrators manage accounts on the **Users** page (admin
+only): create an account, reset a password, disable or re-enable, unlock, change the role.
+New and reset accounts get a temporary password that is shown once and must be changed at
+first login. Admins cannot disable or demote their own account. Every change is in the audit
+log, with the administrator who made it.
+
+The same operations exist on the command line (needed for the very first administrator, or if
+no admin can log in):
 
 | Command (prefix: `docker compose exec api python -m app.cli`) | Effect |
 |---|---|

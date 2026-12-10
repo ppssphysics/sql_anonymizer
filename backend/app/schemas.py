@@ -244,3 +244,36 @@ class AuditPage(_Model):
     page: int
     pages: int
     actions: list[str]
+
+
+class AdminUserOut(_Model):
+    id: str
+    username: str
+    role: Literal["user", "admin"]
+    is_active: bool
+    locked: bool
+    locked_until: datetime | None
+    must_change_password: bool
+    created_at: datetime
+    last_login_at: datetime | None
+
+
+class AdminUserList(_Model):
+    items: list[AdminUserOut]
+
+
+class CreateUserRequest(_Model):
+    username: str = Field(min_length=1, max_length=64)
+    role: Literal["user", "admin"] = "user"
+
+
+class UpdateUserRequest(_Model):
+    is_active: bool | None = None
+    role: Literal["user", "admin"] | None = None
+
+
+class TemporaryPassword(_Model):
+    """Returned once, right after creation or reset. Never stored in clear, never logged."""
+
+    user: AdminUserOut
+    temporary_password: str

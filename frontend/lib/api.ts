@@ -115,6 +115,31 @@ export async function changePassword(currentPassword: string, newPassword: strin
   csrfToken = null; // the server issued a fresh session
 }
 
+export type AdminUser = Schemas["AdminUserOut"];
+export type TemporaryPassword = Schemas["TemporaryPassword"];
+
+/** PATCH with the session's CSRF token (JSON body). */
+export async function apiPatch<T>(path: string, body: object): Promise<T> {
+  const res = await fetch(path, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", "X-CSRF-Token": await token() },
+    body: JSON.stringify(body),
+    cache: "no-store",
+    credentials: "same-origin",
+  });
+  return parse<T>(res);
+}
+
+export const adminUsers = {
+  list: () => apiGet<Schemas["AdminUserList"]>("/api/admin/users"),
+  create: (username: string, role: "user" | "admin") =>
+    apiPost<TemporaryPassword>("/api/admin/users", { username, role }),
+  resetPassword: (id: string) =>
+    apiPost<TemporaryPassword>(`/api/admin/users/${encodeURIComponent(id)}/reset-password`, null),
+  update: (id: string, patch: { is_active?: boolean; role?: "user" | "admin" }) =>
+    apiPatch<AdminUser>(`/api/admin/users/${encodeURIComponent(id)}`, patch),
+};
+
 export const api = {
   session: getSession,
   login,

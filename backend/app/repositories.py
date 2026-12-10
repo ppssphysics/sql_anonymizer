@@ -25,6 +25,9 @@ class UserRepository:
     def get_by_username(self, username: str) -> User | None:
         return self.db.scalar(select(User).where(User.username == username))
 
+    def list_all(self) -> list[User]:
+        return list(self.db.scalars(select(User).order_by(User.username)).all())
+
     def create(self, username: str, password_hash: str, *, role: str = "user",
                must_change_password: bool = True) -> User:
         user = User(username=username, password_hash=password_hash, role=role,
