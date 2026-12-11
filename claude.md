@@ -191,7 +191,7 @@ The AI will restructure the script, so expect new aliases, new CTEs, new temp ta
   - **Unknown identifiers**: new non-keyword words the AI introduced, such as new aliases or CTE names. Keep them as is and list them for review.
   - **Unused placeholders**: in the mapping but missing from the AI output. This is informational, since the AI may have removed redundant code.
   - **Near-miss placeholders**: tokens that look like a placeholder but don't match exactly (`tbl_001`, `tbl0001`, `TBL_0001x`). These are **warnings**, shown prominently, because the AI probably changed a name.
-  - **Comments added by the AI**: keep them, but flag them, since they may describe placeholders. Leaving them is harmless.
+  - **Comments added by the AI**: keep them and flag them. Placeholders inside them are restored too (as plain names); a mangled one is a near miss. If a restored value would break the comment (`*/` in a block comment, a line break in a `--` comment), the comment is left unchanged with a warning.
 
 ---
 

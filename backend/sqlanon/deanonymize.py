@@ -15,6 +15,8 @@ _P = "|".join(sorted(PREFIXES, key=len, reverse=True))
 # Looks like a placeholder but is not exactly one: tbl_001, tbl0001, TBL_0001x, ...
 NEAR_MISS_RE = re.compile(rf"(?i)^[@#]*(?:{_P})(?:_\d+|\d{{3,}})\w*$")
 EMBEDDED_RE = re.compile(rf"(?i)(?<![A-Za-z0-9])(?:{_P})_\d+")
+# A whole placeholder inside comment text, with its sigil: [tbl_0001], 'str_0002', @v_0003, #tmp_1.
+COMMENT_PH_RE = re.compile(rf"(?i)(?<![A-Za-z0-9_@#])(?:@|##|#)?(?:{_P})_\d+(?![A-Za-z0-9_])")
 
 
 @dataclass
@@ -134,16 +136,52 @@ def deanonymize(sql: str, mapping: Mapping) -> DeanonymizeResult:
             text = "".join(new)
         elif t.is_comment:
             report.ai_comments.append(Location(t.line, t.col, t.text[:80]))
-            if EMBEDDED_RE.search(t.text):
-                report.warnings.append(
-                    f"Line {t.line}: an AI comment mentions placeholders; they were not restored "
-                    "inside the comment."
-                )
+            text = _restore_comment(t, mapping, used, report)
         out.append(text)
 
     report.unknown_identifiers = list(unknown)
     report.unused_placeholders = [e.placeholder for e in mapping.entries if e.placeholder not in used]
     return DeanonymizeResult("".join(out), report)
+
+
+def _restore_comment(t: Token, mapping: Mapping, used: set[str], report: DeanonymizeReport) -> str:
+    """Put real names back in a comment the AI wrote (the restored script stays internal).
+
+    Names are restored as plain text (``Order Details``, not ``[Order Details]``); the
+    comment's own brackets or quotes are kept. Fail closed on structure: if a restored value
+    would end the comment early (``*/`` in a block comment, a line break in a ``--`` comment),
+    the comment is left unchanged and a warning says so.
+    """
+    restored = 0
+    pending: set[str] = set()
+
+    def replace(m: re.Match[str]) -> str:
+        nonlocal restored
+        hit = _lookup(mapping, m.group(0))
+        if hit is None:
+            before = t.text[: m.start()]
+            line = t.line + before.count("\n")
+            col = m.start() - before.rfind("\n") if "\n" in before else t.col + m.start()
+            report.near_misses.append(Location(line, col, m.group(0)))
+            return m.group(0)
+        entry, k = hit
+        pending.add(entry.placeholder)
+        restored += 1
+        return _variant(entry, k) if entry.category == "identifier" else entry.original
+
+    text = COMMENT_PH_RE.sub(replace, t.text)
+    if not restored:
+        return t.text
+    again = tokenize(text) if text.strip() else []
+    if len(again) != 1 or again[0].type != t.type:
+        report.warnings.append(
+            f"Line {t.line}: placeholders in an AI comment were not restored, because a real "
+            "name or value would break the comment."
+        )
+        return t.text
+    used.update(pending)
+    report.restored_count += restored
+    return text
 
 
 def _restore_ident(t: Token, entry: MappingEntry, k: int) -> str:

@@ -97,7 +97,8 @@ def test_restore_jobs_are_listed_with_counts_only(file_db):
     rid = restore(c, AI_ANSWER + " -- note col_009", mapping_job=job_id).json()["job_id"]
     item = c.get("/api/jobs?kind=restore").json()["items"][0]
     assert item["job_id"] == rid and item["parent_job_id"] == job_id
-    assert item["report_counts"]["ai_comments"] == 1 and item["report_counts"]["near_misses"] == 0
+    # col_009 in the AI comment is a mangled placeholder: reported like one in code (issue #2)
+    assert item["report_counts"]["ai_comments"] == 1 and item["report_counts"]["near_misses"] == 1
     assert item["has_restored_sql"] is True and item["has_mapping"] is False
     assert c.get(f"/api/jobs/{rid}/restored.sql").content.decode() == RESTORED + " -- note col_009"
 

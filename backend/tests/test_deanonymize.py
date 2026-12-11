@@ -100,12 +100,48 @@ def test_mangled_placeholders_are_near_misses(simple):
     assert not deanonymize("SELECT t1.a FROM x t1, y v2", simple.mapping).report.near_misses
 
 
-def test_ai_comments_flagged_and_kept(simple):
-    ai = "-- index on col_0001 helps\nSELECT col_0001 /* key */ FROM dbo.obj_0001"
+def test_ai_comments_flagged_kept_and_restored(simple):
+    """Issue #2: placeholders the AI mentions in its comments are restored too."""
+    ai = "-- index on col_0001 helps\nSELECT col_0001 /* key of obj_0001 */ FROM dbo.obj_0001"
     res = deanonymize(ai, simple.mapping)
-    assert res.restored_sql == "-- index on col_0001 helps\nSELECT CustomerId /* key */ FROM dbo.Customers"
+    assert res.restored_sql == ("-- index on CustomerId helps\n"
+                                "SELECT CustomerId /* key of Customers */ FROM dbo.Customers")
     assert len(res.report.ai_comments) == 2
-    assert any("comment" in w for w in res.report.warnings)
+    assert res.report.restored_count == 4  # two in code, two in comments
+    assert res.report.warnings == []
+
+
+def test_comment_restores_strings_brackets_case_and_multiline(simple, multipart):
+    ai = "/* filters on 'str_0001'\n   and on obj_0002, OBJ_0002 */ SELECT 1"
+    assert deanonymize(ai, simple.mapping).restored_sql == (
+        "/* filters on '2024-01-01'\n   and on Orders, Orders */ SELECT 1")  # same spelling rule as in code
+    ai = "-- [obj_0001] has col_0001 per db_0001\nSELECT 1"
+    assert deanonymize(ai, multipart.mapping).restored_sql == (
+        "-- [Order Details] has Date per SalesDB\nSELECT 1")
+    # nested block comment stays one comment
+    ai = "/* outer /* col_0002 */ obj_0001 */ SELECT 1"
+    assert deanonymize(ai, simple.mapping).restored_sql == "/* outer /* CustomerName */ Customers */ SELECT 1"
+
+
+def test_comment_only_whole_placeholders_and_near_misses_located(simple):
+    ai = "SELECT 1\n/* see col_00011, xcol_0001, col_0001x\n   and tbl_001 or obj_0099 */"
+    res = deanonymize(ai, simple.mapping)
+    assert res.restored_sql == ai  # nothing is an exact placeholder of this mapping
+    assert [(n.line, n.col, n.text) for n in res.report.near_misses] == [
+        (2, 8, "col_00011"), (3, 8, "tbl_001"), (3, 19, "obj_0099")]
+
+
+def test_comment_left_unchanged_when_a_value_would_break_it():
+    res = anonymize("SELECT a FROM t WHERE b = 'x */ DROP TABLE y' AND c = 'line1\nline2'")
+    breaker = next(e for e in res.mapping.entries if e.original.startswith("x */")).placeholder
+    newline = next(e for e in res.mapping.entries if e.original.startswith("line1")).placeholder
+    for ai in (f"/* value {breaker} */ SELECT 1", f"-- value {newline}\nSELECT 1"):
+        out = deanonymize(ai, res.mapping)
+        assert out.restored_sql == ai
+        assert any("would break the comment" in w for w in out.report.warnings)
+        assert "DROP" not in " ".join(out.report.warnings)  # warnings never echo values
+    # the same values in code are still restored
+    assert "x */ DROP TABLE y" in deanonymize(f"SELECT '{breaker}'", res.mapping).restored_sql
 
 
 def test_strings_restored_exactly_with_n_prefix():
