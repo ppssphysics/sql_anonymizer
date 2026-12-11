@@ -54,6 +54,13 @@ class SessionInfo(_Model):
     csrf_token: str
 
 
+class SemanticNamingInfo(_Model):
+    """Upcoming feature. The UI shows the option, enabled only when ``available``."""
+
+    available: bool
+    reason: Literal["not_implemented", "disabled", "not_configured", "ready"]
+
+
 class AppConfig(_Model):
     allowlist: list[str]
     anonymize_numbers: bool
@@ -62,6 +69,7 @@ class AppConfig(_Model):
     ai_instructions: str
     store_mappings: bool
     retention_days: int | None
+    semantic_naming: SemanticNamingInfo
 
 
 class Health(_Model):

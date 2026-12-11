@@ -215,6 +215,9 @@
             ],
             "title": "Retention Days"
           },
+          "semantic_naming": {
+            "$ref": "#/components/schemas/SemanticNamingInfo"
+          },
           "store_mappings": {
             "title": "Store Mappings",
             "type": "boolean"
@@ -227,7 +230,8 @@
           "max_upload_bytes",
           "ai_instructions",
           "store_mappings",
-          "retention_days"
+          "retention_days",
+          "semantic_naming"
         ],
         "title": "AppConfig",
         "type": "object"
@@ -413,6 +417,17 @@
               }
             ],
             "title": "Extra Allowlist"
+          },
+          "preserve_semantics": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preserve Semantics"
           },
           "sql": {
             "anyOf": [
@@ -1042,6 +1057,32 @@
           "new_password"
         ],
         "title": "PasswordChangeRequest",
+        "type": "object"
+      },
+      "SemanticNamingInfo": {
+        "additionalProperties": false,
+        "description": "Upcoming feature. The UI shows the option, enabled only when ``available``.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "reason": {
+            "enum": [
+              "not_implemented",
+              "disabled",
+              "not_configured",
+              "ready"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "reason"
+        ],
+        "title": "SemanticNamingInfo",
         "type": "object"
       },
       "SessionInfo": {

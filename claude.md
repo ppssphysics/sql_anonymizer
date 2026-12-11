@@ -233,7 +233,7 @@ The AI will restructure the script, so expect new aliases, new CTEs, new temp ta
 
 ## 8. Configuration (`backend/app/config.py`, overridable by environment variables)
 
-`SECRET_KEY`, `SQLANON_ENV` (`production`/`development`), `DATABASE_URL`, `DATA_ENCRYPTION_KEY` (comma-separated for rotation), `STORE_MAPPINGS` (default true), `JOB_RETENTION_DAYS` (default 30), `MAX_CONTENT_LENGTH` (default 10 MB), `SESSION_TTL_HOURS`, `LOGIN_MAX_FAILURES` (default 5), `LOGIN_LOCK_MINUTES` (default 15), `SESSION_COOKIE_SECURE` (default true in production), `TRUST_PROXY`, `ALLOWLIST` (comma-separated), `ANONYMIZE_NUMBERS` (bool), `ANONYMIZE_ALIASES` (default true), `ENABLE_SQLGLOT_CHECK` (default true if installed). Frontend: `API_INTERNAL_URL`. Documented in `.env.example` and the README.
+`SECRET_KEY`, `SQLANON_ENV` (`production`/`development`), `DATABASE_URL`, `DATA_ENCRYPTION_KEY` (comma-separated for rotation), `STORE_MAPPINGS` (default true), `JOB_RETENTION_DAYS` (default 30), `MAX_CONTENT_LENGTH` (default 10 MB), `SESSION_TTL_HOURS`, `LOGIN_MAX_FAILURES` (default 5), `LOGIN_LOCK_MINUTES` (default 15), `SESSION_COOKIE_SECURE` (default true in production), `TRUST_PROXY`, `ALLOWLIST` (comma-separated), `ANONYMIZE_NUMBERS` (bool), `ANONYMIZE_ALIASES` (default true), `ENABLE_SQLGLOT_CHECK` (default true if installed), `SEMANTIC_NAMING_ENABLED` / `SEMANTIC_NAMING_URL` / `SEMANTIC_NAMING_TOKEN` / `SEMANTIC_NAMING_TIMEOUT_SECONDS` (upcoming feature, inactive). Frontend: `API_INTERNAL_URL`. Documented in `.env.example` and the README.
 
 ---
 
@@ -349,7 +349,7 @@ Frontend: component tests (Vitest) and end-to-end flows (Playwright) as listed i
 
 ## 12. Out of scope for now (don't build)
 
-- Any call to an AI API or any outbound network request.
+- Any call to an AI API or any outbound network request. **Planned exception, not active:** "Preserve semantic relationships" (`backend/app/semantic.py`, `docs/semantic-naming-service.md`) will send identifier names (never SQL, strings or numbers) to an **internal, approved** naming service. It is gated by `IMPLEMENTED = False` in code plus `SEMANTIC_NAMING_ENABLED`/`SEMANTIC_NAMING_URL`; every suggested name is validated fail-closed. Do not activate it without mapping v2 and security sign-off.
 - Support for dialects other than T-SQL.
 - SSO/LDAP, self-registration, password reset by email (local accounts only).
 - Admin access to other users' mappings or SQL.

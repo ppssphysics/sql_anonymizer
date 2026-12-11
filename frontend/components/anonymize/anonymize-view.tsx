@@ -54,6 +54,7 @@ function AnonymizeWorkspace({ jobId }: { jobId: string }) {
     extraAllowlist: "",
     continueMapping: true,
     extendFile: null,
+    semantics: false,
   });
   const [result, setResult] = useState<AnonymizeResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -102,6 +103,7 @@ function AnonymizeWorkspace({ jobId }: { jobId: string }) {
     form.append("anonymize_numbers", String(options.numbers));
     form.append("anonymize_aliases", String(options.aliases));
     if (options.extraAllowlist.trim()) form.append("extra_allowlist", options.extraAllowlist);
+    if (options.semantics && config?.semantic_naming.available) form.append("preserve_semantics", "true");
     form.append("work_item_id", jobId);
     if (options.extendFile) form.append("extend_file", options.extendFile);
     else if (job?.has_mapping) form.append("continue_mapping", String(options.continueMapping));

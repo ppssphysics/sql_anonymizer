@@ -400,6 +400,7 @@ export interface components {
             max_upload_bytes: number;
             /** Retention Days */
             retention_days: number | null;
+            semantic_naming: components["schemas"]["SemanticNamingInfo"];
             /** Store Mappings */
             store_mappings: boolean;
         };
@@ -455,6 +456,8 @@ export interface components {
             extend_job?: string | null;
             /** Extra Allowlist */
             extra_allowlist?: string | null;
+            /** Preserve Semantics */
+            preserve_semantics?: boolean | null;
             /** Sql */
             sql?: string | null;
             /** Sql File */
@@ -663,6 +666,19 @@ export interface components {
             current_password: string;
             /** New Password */
             new_password: string;
+        };
+        /**
+         * SemanticNamingInfo
+         * @description Upcoming feature. The UI shows the option, enabled only when ``available``.
+         */
+        SemanticNamingInfo: {
+            /** Available */
+            available: boolean;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "not_implemented" | "disabled" | "not_configured" | "ready";
         };
         /** SessionInfo */
         SessionInfo: {

@@ -66,6 +66,12 @@ class Config:
     JOB_RETENTION_DAYS: int = 30
     LOGIN_MAX_FAILURES: int = 5
     LOGIN_LOCK_MINUTES: int = 15
+    # Upcoming: semantic naming through an INTERNAL AI service (see app/semantic.py and
+    # docs/semantic-naming-service.md). Off by default; the feature is not active in this version.
+    SEMANTIC_NAMING_ENABLED: bool = False
+    SEMANTIC_NAMING_URL: str = ""
+    SEMANTIC_NAMING_TOKEN: str = ""
+    SEMANTIC_NAMING_TIMEOUT_SECONDS: float = 30.0
 
     @property
     def is_development(self) -> bool:
@@ -99,6 +105,10 @@ class Config:
         c.JOB_RETENTION_DAYS = _int(env, "JOB_RETENTION_DAYS", c.JOB_RETENTION_DAYS)
         c.LOGIN_MAX_FAILURES = _int(env, "LOGIN_MAX_FAILURES", c.LOGIN_MAX_FAILURES)
         c.LOGIN_LOCK_MINUTES = _int(env, "LOGIN_LOCK_MINUTES", c.LOGIN_LOCK_MINUTES)
+        c.SEMANTIC_NAMING_ENABLED = _bool(env.get("SEMANTIC_NAMING_ENABLED"), False)
+        c.SEMANTIC_NAMING_URL = env.get("SEMANTIC_NAMING_URL", "").strip()
+        c.SEMANTIC_NAMING_TOKEN = env.get("SEMANTIC_NAMING_TOKEN", "").strip()
+        c.SEMANTIC_NAMING_TIMEOUT_SECONDS = _float(env, "SEMANTIC_NAMING_TIMEOUT_SECONDS", c.SEMANTIC_NAMING_TIMEOUT_SECONDS)
         c.validate()
         return c
 
@@ -121,6 +131,17 @@ class Config:
                 f"{MIN_SECRET_KEY_LENGTH} are required in production). Generate one with: "
                 "python -c \"import secrets; print(secrets.token_hex(32))\""
             )
+        if self.SEMANTIC_NAMING_ENABLED:
+            from urllib.parse import urlparse
+
+            url = urlparse(self.SEMANTIC_NAMING_URL)
+            if url.scheme not in ("https", "http") or not url.hostname:
+                raise ConfigError("SEMANTIC_NAMING_ENABLED is true but SEMANTIC_NAMING_URL is not a valid URL.")
+            if url.scheme != "https" and not self.is_development:
+                # identifier names travel to this service: never in clear on the network
+                raise ConfigError("SEMANTIC_NAMING_URL must use https in production.")
+            if not 1 <= self.SEMANTIC_NAMING_TIMEOUT_SECONDS <= 300:
+                raise ConfigError("SEMANTIC_NAMING_TIMEOUT_SECONDS must be between 1 and 300.")
         if self.LOGIN_MAX_FAILURES < 1 or self.LOGIN_LOCK_MINUTES < 1:
             raise ConfigError("LOGIN_MAX_FAILURES and LOGIN_LOCK_MINUTES must be at least 1.")
         if self.JOB_RETENTION_DAYS < 1:

@@ -29,6 +29,7 @@ from ..errors import ApiError
 from ..inputs import read_mapping, read_sql
 from ..jobs import Storage, parse_job_id
 from ..schemas import AnonymizeResponse, DeanonymizeResponse, ErrorResponse
+from ..semantic import availability
 from ..work_items import WorkItems
 
 router = APIRouter(tags=["anonymize"], dependencies=[Depends(require_ready_user)])
@@ -73,11 +74,14 @@ def anonymize_route(
     extend_file: Annotated[UploadFile | None, File()] = None,
     work_item_id: Annotated[str | None, Form()] = None,
     continue_mapping: Annotated[bool | None, Form()] = None,
+    preserve_semantics: Annotated[bool | None, Form()] = None,
 ) -> AnonymizeResponse:
     """Anonymize inside a job (work item). Without ``work_item_id`` an untitled job is created.
     Inside a job that already has a mapping, that mapping is continued (same placeholders)
     unless ``continue_mapping`` is false or another mapping to extend is given."""
     try:
+        if preserve_semantics:
+            _require_semantic_naming(cfg)
         return _anonymize(request, user, storage, items, db, cfg, sql, sql_file, anonymize_numbers,
                           anonymize_aliases, extra_allowlist, extend_job, extend_file, work_item_id,
                           continue_mapping)
@@ -85,6 +89,21 @@ def anonymize_route(
         record_failure(request, "anonymize_rejected", exc, user_id=user.id,
                        source="upload" if _has_file(sql_file) else "paste")
         raise
+
+
+def _require_semantic_naming(cfg: Config) -> None:
+    """Upcoming feature: refuse clearly instead of silently ignoring the option.
+
+    When it becomes available, the anonymization below will (1) build a NamingRequest from the
+    mapping, (2) ask the internal service, (3) keep only validate_aliases() survivors, and
+    (4) apply them through mapping v2. See app/semantic.py.
+    """
+    state = availability(cfg)
+    if not state.available:
+        raise ApiError(
+            400, "semantic_naming_unavailable",
+            "Preserving semantic relationships is not available yet. Anonymize without this option.",
+        )
 
 
 def _anonymize(request, user, storage, items, db, cfg, sql, sql_file, anonymize_numbers, anonymize_aliases,  # type: ignore[no-untyped-def]

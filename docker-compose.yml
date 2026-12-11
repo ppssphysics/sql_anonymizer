@@ -48,6 +48,11 @@ services:
       SQLGLOT_MAX_CHARS: ${SQLGLOT_MAX_CHARS:-200000}
       LOGIN_MAX_FAILURES: ${LOGIN_MAX_FAILURES:-5}
       LOGIN_LOCK_MINUTES: ${LOGIN_LOCK_MINUTES:-15}
+      # Upcoming feature, not active in this version (docs/semantic-naming-service.md)
+      SEMANTIC_NAMING_ENABLED: ${SEMANTIC_NAMING_ENABLED:-false}
+      SEMANTIC_NAMING_URL: ${SEMANTIC_NAMING_URL:-}
+      SEMANTIC_NAMING_TOKEN: ${SEMANTIC_NAMING_TOKEN:-}
+      SEMANTIC_NAMING_TIMEOUT_SECONDS: ${SEMANTIC_NAMING_TIMEOUT_SECONDS:-30}
       TRUST_PROXY: "true"
     expose: ["8080"]
     networks: [internal]

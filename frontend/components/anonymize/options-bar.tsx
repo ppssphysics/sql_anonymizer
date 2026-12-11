@@ -1,7 +1,8 @@
 "use client";
 
-import { Layers, ListPlus, Settings2 } from "lucide-react";
+import { Layers, ListPlus, Settings2, Sparkles } from "lucide-react";
 import type { AppConfig } from "@/lib/api";
+import { Chip } from "../ui/chip";
 import { Dropzone } from "../ui/dropzone";
 import { TextInput } from "../ui/field";
 import { Toggle } from "../ui/toggle";
@@ -13,6 +14,14 @@ export type AnonymizeOptionsState = {
   /** Continue the job's latest mapping (same placeholders). Only offered when the job has one. */
   continueMapping: boolean;
   extendFile: File | null;
+  /** Upcoming: meaningful neutral names from the internal AI service. */
+  semantics: boolean;
+};
+
+const SEMANTIC_HINT: Record<string, string> = {
+  not_implemented: "Waiting for the internal AI naming service, not deployed yet.",
+  disabled: "Not enabled on this server.",
+  not_configured: "The internal AI naming service is not configured.",
 };
 
 export function OptionsBar({
@@ -38,6 +47,7 @@ export function OptionsBar({
           {value.extraAllowlist.trim() && " · extra allowlist"}
           {continuing && " · keeping this job's placeholders"}
           {value.extendFile && " · extending an uploaded mapping"}
+          {value.semantics && " · preserving semantic relationships"}
         </span>
         <span className="ml-auto text-xs text-accent group-open:hidden">Show</span>
         <span className="ml-auto hidden text-xs text-accent group-open:inline">Hide</span>
@@ -56,6 +66,7 @@ export function OptionsBar({
             label="Anonymize table aliases"
             description="Turn off to keep short aliases such as o or c readable."
           />
+          <SemanticToggle value={value.semantics} onChange={(semantics) => set({ semantics })} config={config} />
         </div>
         <div>
           <label htmlFor="extra_allowlist" className="flex items-center gap-2 text-sm font-medium text-ink">
@@ -102,5 +113,40 @@ export function OptionsBar({
         </div>
       </div>
     </details>
+  );
+}
+
+function SemanticToggle({
+  value,
+  onChange,
+  config,
+}: {
+  value: boolean;
+  onChange: (v: boolean) => void;
+  config: AppConfig | null;
+}) {
+  const state = config?.semantic_naming;
+  const available = state?.available ?? false;
+  return (
+    <Toggle
+      checked={available && value}
+      onChange={onChange}
+      disabled={!available}
+      label="Preserve semantic relationships"
+      badge={
+        !available && (
+          <Chip tone="neutral" icon={Sparkles}>
+            Coming soon
+          </Chip>
+        )
+      }
+      description={
+        <>
+          Give placeholders neutral but meaningful names (tbl_party, col_party_key) so the AI understands how tables relate.
+          Identifier names are sent to the internal AI service, never the SQL or its values.
+          {!available && state && <span className="mt-0.5 block italic">{SEMANTIC_HINT[state.reason] ?? ""}</span>}
+        </>
+      }
+    />
   );
 }

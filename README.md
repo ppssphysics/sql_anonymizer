@@ -190,7 +190,7 @@ npm run dev        # http://localhost:3000, forwards /api to http://127.0.0.1:80
 builds). After changing an API response model, regenerate the frontend's types with
 `npm run gen:openapi && npm run gen:api`: a backend test and `npm run check:api` fail until you do.
 
-### Configuration reference
+## Configuration reference
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -290,6 +290,16 @@ procedures, temp tables, CTEs and windows, MERGE, APPLY/PIVOT, hints, dynamic SQ
 batches and SQLCMD, columns named like built-ins, a cursor and system views, and a UTF-16 LE
 file with BOM.
 `backend/tests/fixtures/collision.sql.txt` already contains a placeholder and must be refused.
+
+## Upcoming: preserve semantic relationships
+
+Anonymize → Options shows **Preserve semantic relationships** as *Coming soon*. Once it is
+active, placeholders will get neutral but meaningful names (`tbl_party`, `col_party_key`), which
+an **internal** AI service proposes from the real identifier names. The settings
+(`SEMANTIC_NAMING_*`) exist already, but the feature stays off whatever they say until it is
+finished. Design, service contract and remaining work: `docs/semantic-naming-service.md`.
+`docker compose exec api python -m app.cli semantic-check` shows the status and tests a configured
+service.
 
 ## Roadmap
 

@@ -45,6 +45,7 @@ export const CONFIG = {
   ai_instructions: "You are optimizing...",
   store_mappings: true,
   retention_days: 30,
+  semantic_naming: { available: false, reason: "not_implemented" },
 };
 export const SESSION = { authenticated: true, user: { username: "alice", role: "user", must_change_password: false }, csrf_token: "tok-123" };
 

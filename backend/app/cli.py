@@ -10,6 +10,7 @@
   disable-user NAME      block an account (takes effect on its next request)
   enable-user NAME       re-enable an account and clear any lockout
   purge-expired          delete the stored content of expired jobs (also runs hourly in the API)
+  semantic-check         show whether semantic naming is available and test the AI service
 
 User commands read DATABASE_URL from the environment, e.g. inside the api container:
   docker compose exec api python -m app.cli create-user alice --admin
@@ -181,6 +182,29 @@ def _cmd_purge(_args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_semantic_check(_args: argparse.Namespace) -> int:
+    from .config import Config, ConfigError
+    from .semantic import SemanticNamingError, availability, namer_from_config
+
+    try:
+        cfg = Config.from_env()
+    except ConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    state = availability(cfg)
+    print(f"Semantic naming: {'available' if state.available else 'not available'} ({state.reason}).")
+    if not cfg.SEMANTIC_NAMING_URL:
+        print("No SEMANTIC_NAMING_URL configured: nothing to test.")
+        return 0
+    try:
+        ms = namer_from_config(cfg).check()
+    except SemanticNamingError as exc:
+        print(f"Service check failed: {exc.message} ({exc.code})", file=sys.stderr)
+        return 2
+    print(f"Service is healthy ({ms:.0f} ms).")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -207,6 +231,8 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=lambda a: _cmd_set_active(a, True))
     p = sub.add_parser("purge-expired", help="delete the stored content of expired jobs")
     p.set_defaults(func=_cmd_purge)
+    p = sub.add_parser("semantic-check", help="semantic naming status and AI service health")
+    p.set_defaults(func=_cmd_semantic_check)
     args = parser.parse_args(argv)
     return args.func(args)
 

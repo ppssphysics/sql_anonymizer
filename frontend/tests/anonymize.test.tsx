@@ -145,6 +145,22 @@ describe("AnonymizeView", () => {
     expect(form.get("continue_mapping")).toBe("false");
   });
 
+  it("shows semantic naming as coming soon, and never sends it while unavailable", async () => {
+    const calls = setup(() => ({ body: anonymizeResponse() }));
+    await screen.findByText("Month-end report");
+    await userEvent.click(screen.getByText("Options"));
+    const toggle = screen.getByRole("switch", { name: "Preserve semantic relationships" });
+    expect(toggle).toBeDisabled();
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByText("Coming soon")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for the internal AI naming service, not deployed yet.")).toBeInTheDocument();
+    typeInEditor("T-SQL script", "SELECT 1");
+    await userEvent.click(screen.getByRole("button", { name: "Anonymize" }));
+    await screen.findByText("Leak check passed");
+    const form = calls.find((c) => c.key === "POST /api/anonymize")!.init!.body as FormData;
+    expect(form.get("preserve_semantics")).toBeNull();
+  });
+
   it("asks which job first when none is selected", async () => {
     mockFetch({
       "GET /api/work-items": () => ({ body: { items: [workItem("w-1", "Month-end report"), workItem("w-2", null)], page: 1, pages: 1, total: 2 } }),

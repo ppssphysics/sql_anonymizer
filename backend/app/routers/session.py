@@ -21,7 +21,16 @@ from ..config import Config
 from ..db import User
 from ..deps import CurrentUser, DbSession, ReadyUser, csrf_token, current_user, get_config, record_failure
 from ..errors import ApiError
-from ..schemas import AppConfig, ErrorResponse, LoginRequest, PasswordChangeRequest, SessionInfo, UserInfo
+from ..schemas import (
+    AppConfig,
+    ErrorResponse,
+    LoginRequest,
+    PasswordChangeRequest,
+    SemanticNamingInfo,
+    SessionInfo,
+    UserInfo,
+)
+from ..semantic import availability
 
 router = APIRouter(tags=["session"])
 
@@ -120,4 +129,5 @@ def get_app_config(_user: ReadyUser, cfg: Annotated[Config, Depends(get_config)]
         ai_instructions=AI_INSTRUCTIONS,
         store_mappings=cfg.STORE_MAPPINGS,
         retention_days=cfg.JOB_RETENTION_DAYS if cfg.STORE_MAPPINGS else None,
+        semantic_naming=SemanticNamingInfo(**availability(cfg).__dict__),
     )
